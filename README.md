@@ -46,10 +46,11 @@ serve e la registra l'integrazione: nessuna risorsa da aggiungere a mano.
 
 ## Installazione
 
-1. HACS → menu ⋮ → **Repository personalizzate**
-2. URL `https://github.com/Pacco24626/nexus_pompa_calore`, categoria **Integration**
-3. Installa e **riavvia Home Assistant**
-4. **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Nexus Pompa di Calore**
+1. In **HACS** — da Home Assistant 2026.11 si chiama **Marketplace**, in *Impostazioni* — cerca **Nexus Pompa di Calore** e installala
+2. **Riavvia Home Assistant**
+3. **Impostazioni → Dispositivi e servizi → Aggiungi integrazione → Nexus Pompa di Calore**
+
+> Per provare una versione non ancora pubblicata si può aggiungere questo repository a mano, come *repository personalizzato* di categoria **Integration**: `https://github.com/Pacco24626/nexus_pompa_calore`
 
 ## Configurazione
 
