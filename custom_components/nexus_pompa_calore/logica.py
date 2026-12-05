@@ -178,3 +178,136 @@ def stato_impianto(letture: Mapping[str, str | None]) -> str | None:
         if valore is not None:
             return "in_marcia" if valore > SOGLIA_PORTATA else "fermo"
     return None
+
+
+# -----------------------------------------------------------------------------
+# Pompe di zona
+# -----------------------------------------------------------------------------
+CIRCUITI = ("riscaldamento", "ricircolo")
+# Cosa puo' dire se una pompa gira: un rele' si presenta come interruttore, come
+# luce (molti attuatori), come aiutante o come sensore binario che ne legge lo stato.
+DOMINI_INTERRUTTORE = ("switch", "light", "input_boolean", "binary_sensor")
+
+# hvac_action di un termostato che chiede calore. «preheating» e' il caldo che
+# arriva prima dell'orario: per la pompa e' una chiamata come le altre.
+_AZIONI_CHIAMA = {"heating", "preheating"}
+_MODI_CALDO = {"heat", "heat_cool", "auto"}
+
+
+def chiama(stato: str | None, attributi: Mapping[str, Any] | None) -> bool | None:
+    """Il termostato sta chiamando caldo? None se non si puo' dire.
+
+    Vale quello che il termostato dichiara in `hvac_action` (i Vimar By-me dicono
+    `heating`, `idle` o `off`). Solo se non lo dichiara si ricava dal modo e dalla
+    temperatura: in riscaldamento e sotto il valore voluto.
+    """
+    if stato is None:
+        return None
+    testo = str(stato).strip().lower()
+    if testo in _NON_VALIDI:
+        return None
+    attributi = attributi or {}
+    azione = attributi.get("hvac_action")
+    if azione is not None:
+        return str(azione).strip().lower() in _AZIONI_CHIAMA
+    if testo not in _MODI_CALDO:
+        return False
+    attuale = numero(attributi.get("current_temperature"))
+    voluta = numero(attributi.get("temperature"))
+    if attuale is None or voluta is None:
+        return None
+    return attuale < voluta
+
+
+def stato_pompa(
+    ha_interruttore: bool, interruttore: str | None, chiamate: Iterable[bool | None]
+) -> dict[str, Any]:
+    """Lo stato di una pompa dalle sue fonti.
+
+    L'interruttore, quando c'e' e si legge, e' il dato vero: e' il rele' che la
+    comanda. Senza, o se non si legge, la pompa e' «stimata» dai termostati: in
+    funzione se almeno uno chiama. Se non si legge niente lo stato e' None,
+    che non e' «ferma».
+
+    `incongruenza` e' il caso da sorvegliare: un termostato chiama e il rele' e'
+    spento. Quando diventa un avviso lo decide chi conosce il tempo.
+    """
+    elenco = list(chiamate)
+    letti = [c for c in elenco if c is not None]
+    chiamano = sum(1 for c in letti if c)
+    base: dict[str, Any] = {"chiamano": chiamano, "termostati": len(elenco), "letti": len(letti)}
+    if ha_interruttore:
+        valore = acceso(interruttore)
+        if valore is not None:
+            return {**base, "in_funzione": valore, "fonte": "interruttore", "incongruenza": (not valore) and chiamano > 0}
+    if letti:
+        return {**base, "in_funzione": chiamano > 0, "fonte": "stima", "incongruenza": False}
+    return {**base, "in_funzione": None, "fonte": "nessuna", "incongruenza": False}
+
+
+def id_unico_pompa(entry_id: str, sottovoce: str) -> str:
+    """L'id univoco del sensore «in funzione» di una pompa: legato alla sottovoce,
+    non al nome, cosi' rinominare la pompa non crea un'entita' nuova."""
+    return f"{entry_id}_{sottovoce}_in_funzione"
+
+
+def avviso_maturo(inizio: float | None, adesso: float, ritardo: float) -> bool:
+    """Un'incongruenza cominciata a `inizio` e' gia' durata abbastanza da dirla?"""
+    return inizio is not None and adesso - inizio >= ritardo
+
+
+def pompa_da_modulo(dati: Mapping[str, Any]) -> dict[str, Any]:
+    """La pompa come la descrive il modulo, ripulita: nome senza spazi in testa e
+    in coda, termostati senza doppioni e nell'ordine scelto, interruttore o None."""
+    nome = str(dati.get("nome") or "").strip()
+    circuito = dati.get("circuito") if dati.get("circuito") in CIRCUITI else CIRCUITI[0]
+    interruttore = str(dati.get("interruttore") or "").strip() or None
+    grezzi = dati.get("termostati") or []
+    if isinstance(grezzi, str):
+        grezzi = [grezzi]
+    termostati: list[str] = []
+    for voce in grezzi:
+        voce = str(voce or "").strip()
+        if voce and voce not in termostati:
+            termostati.append(voce)
+    return {"nome": nome, "circuito": circuito, "interruttore": interruttore, "termostati": termostati}
+
+
+def errori_pompa(pompa: Mapping[str, Any], altri_nomi: Iterable[str] = ()) -> dict[str, str]:
+    """Gli errori del modulo di una pompa (vuoto se va bene).
+
+    Il nome e' libero ma non ripetuto nella stessa centrale: due «Giorno» darebbero
+    due entita' indistinguibili. Serve almeno una fonte, termostati o interruttore,
+    altrimenti la pompa non saprebbe mai dire niente.
+    """
+    nome = str(pompa.get("nome") or "").strip()
+    if not nome:
+        return {"nome": "nome_vuoto"}
+    if nome.casefold() in {str(n).strip().casefold() for n in altri_nomi}:
+        return {"nome": "nome_ripetuto"}
+    if not pompa.get("termostati") and not pompa.get("interruttore"):
+        return {"base": "nessuna_fonte"}
+    return {}
+
+
+def dati_pompa(pompa: Mapping[str, Any]) -> dict[str, Any]:
+    """Cio' che si salva nella sottovoce: il nome va nel titolo, non nei dati."""
+    dati: dict[str, Any] = {"circuito": pompa["circuito"], "termostati": list(pompa["termostati"])}
+    if pompa.get("interruttore"):
+        dati["interruttore"] = pompa["interruttore"]
+    return dati
+
+
+def rinomina_pompa(dati: Mapping[str, Any], vecchio: str, nuovo: str) -> dict[str, Any] | None:
+    """I dati di una pompa con un id rinominato, o None se non la riguarda."""
+    if not vecchio or not nuovo or vecchio == nuovo:
+        return None
+    termostati = list(dati.get("termostati") or [])
+    interruttore = dati.get("interruttore")
+    if vecchio not in termostati and interruttore != vecchio:
+        return None
+    nuovi = dict(dati)
+    nuovi["termostati"] = [nuovo if voce == vecchio else voce for voce in termostati]
+    if interruttore == vecchio:
+        nuovi["interruttore"] = nuovo
+    return nuovi

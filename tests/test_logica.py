@@ -9,16 +9,24 @@ import finto_ha  # noqa: F401  (prepara i moduli e il percorso)
 from finto_ha import Banco
 
 from nexus_pompa_calore.logica import (
+    CIRCUITI,
     OBBLIGATORI,
     SLOT,
     acceso,
+    avviso_maturo,
+    chiama,
+    dati_pompa,
     entita_da_modulo,
     errori_entita,
+    errori_pompa,
     numero,
+    pompa_da_modulo,
     proposte,
     rinomina,
+    rinomina_pompa,
     salto_termico,
     stato_impianto,
+    stato_pompa,
 )
 
 b = Banco("LOGICA")
@@ -118,5 +126,67 @@ b.v("solo portata, rumore del flussimetro: fermo", stato_impianto({"portata": "0
 b.v("nessuna fonte leggibile: non si sa", stato_impianto({"compressore": "unknown", "portata": "unavailable"}) is None)
 b.v("nessuna fonte configurata: non si sa", stato_impianto({"mandata": "30"}) is None)
 b.v("guasto non disponibile non inventa un guasto", stato_impianto({"guasto": "unavailable", "compressore": "off"}) == "fermo")
+
+b.sezione("7. Termostati: chi chiama caldo")
+# I tre casi letti dai Vimar By-me di Sandri il 05/12/2026.
+b.v("Salotto, heating: chiama", chiama("heat", {"hvac_action": "heating", "current_temperature": 17.5, "temperature": 18}) is True)
+b.v("Bagno Piano Terra, idle: acceso ma non chiama", chiama("heat", {"hvac_action": "idle", "current_temperature": 16.5, "temperature": 16}) is False)
+b.v("Studio, off: spento non chiama", chiama("off", {"hvac_action": "off", "current_temperature": 14.6, "temperature": 4}) is False)
+b.v("preheating conta come chiamata", chiama("heat", {"hvac_action": "preheating"}) is True)
+b.v("hvac_action vince sulle temperature (idle anche se sotto)", chiama("heat", {"hvac_action": "idle", "current_temperature": 15, "temperature": 20}) is False)
+b.v("senza hvac_action: in heat e sotto la voluta chiama", chiama("heat", {"current_temperature": 18.2, "temperature": 20}) is True)
+b.v("senza hvac_action: in heat e gia' arrivato non chiama", chiama("heat", {"current_temperature": 20.5, "temperature": 20}) is False)
+b.v("senza hvac_action: spento non chiama anche se freddo", chiama("off", {"current_temperature": 10, "temperature": 20}) is False)
+b.v("senza hvac_action ne' temperature: non si sa", chiama("heat", {}) is None)
+b.v("termostato non disponibile: non si sa, non «no»", chiama("unavailable", {"hvac_action": "heating"}) is None)
+b.v("termostato assente: non si sa", chiama(None, None) is None)
+
+b.sezione("8. Stato di una pompa")
+s = stato_pompa(True, "on", [True, False, False])
+b.v("rele' acceso: in funzione, fonte interruttore", s["in_funzione"] is True and s["fonte"] == "interruttore")
+b.v("conta chi chiama: 1 di 3", s["chiamano"] == 1 and s["termostati"] == 3)
+b.v("rele' acceso e nessuno chiama: nessuna incongruenza (post-circolazione, antigelo)",
+    stato_pompa(True, "on", [False, False])["incongruenza"] is False)
+s = stato_pompa(True, "off", [True, True, False, False])
+b.v("rele' spento e due chiamano: ferma CON incongruenza", s["in_funzione"] is False and s["incongruenza"] is True)
+b.v("rele' spento e nessuno chiama: ferma e tutto regolare", stato_pompa(True, "off", [False])["incongruenza"] is False)
+s = stato_pompa(False, None, [False, True])
+b.v("senza rele': stimata in funzione se uno chiama", s["in_funzione"] is True and s["fonte"] == "stima")
+b.v("senza rele' nessuno chiama: stimata ferma", stato_pompa(False, None, [False, False])["in_funzione"] is False)
+b.v("una stima non ha mai incongruenze", stato_pompa(False, None, [True])["incongruenza"] is False)
+s = stato_pompa(True, "unavailable", [True, None])
+b.v("rele' non disponibile: si ripiega sulla stima", s["fonte"] == "stima" and s["in_funzione"] is True)
+b.v("un termostato illeggibile non conta come «non chiama»", s["letti"] == 1 and s["termostati"] == 2)
+s = stato_pompa(False, None, [None, None])
+b.v("nessuna lettura: stato sconosciuto, non «ferma»", s["in_funzione"] is None and s["fonte"] == "nessuna")
+b.v("solo rele' (ricircolo): segue il rele'", stato_pompa(True, "on", [])["in_funzione"] is True)
+b.v("solo rele' non disponibile: sconosciuto", stato_pompa(True, "unknown", [])["in_funzione"] is None)
+b.v("avviso solo dopo il ritardo", not avviso_maturo(100.0, 219.0, 120) and avviso_maturo(100.0, 220.0, 120))
+b.v("senza inizio niente avviso", not avviso_maturo(None, 9999.0, 120))
+
+b.sezione("9. Modulo di una pompa")
+p = pompa_da_modulo({"nome": "  Giorno ", "circuito": "riscaldamento",
+                     "termostati": ["climate.salotto", "climate.studio", "climate.salotto", ""], "interruttore": ""})
+b.v("nome ripulito dagli spazi", p["nome"] == "Giorno")
+b.v("termostati senza doppioni e senza vuoti, nell'ordine scelto", p["termostati"] == ["climate.salotto", "climate.studio"])
+b.v("interruttore vuoto diventa None", p["interruttore"] is None)
+b.v("circuito sconosciuto torna al riscaldamento", pompa_da_modulo({"nome": "x", "circuito": "boh"})["circuito"] == CIRCUITI[0])
+b.v("un termostato solo in stringa diventa lista", pompa_da_modulo({"nome": "x", "termostati": "climate.garage"})["termostati"] == ["climate.garage"])
+b.v("modulo valido: nessun errore", errori_pompa(p, ["Notte", "Garage"]) == {})
+b.v("nome vuoto: errore sul nome", errori_pompa({"nome": "  ", "termostati": ["climate.a"]}) == {"nome": "nome_vuoto"})
+b.v("nome ripetuto (maiuscole e spazi non contano)", errori_pompa(p, [" giorno"]) == {"nome": "nome_ripetuto"})
+b.v("nessun termostato e nessun interruttore: errore", errori_pompa({"nome": "x", "termostati": [], "interruttore": None}) == {"base": "nessuna_fonte"})
+b.v("solo interruttore va bene (ricircolo)", errori_pompa({"nome": "Ricircolo", "termostati": [], "interruttore": "switch.r"}) == {})
+d = dati_pompa(p)
+b.v("nei dati non c'e' il nome (sta nel titolo)", "nome" not in d)
+b.v("nei dati non c'e' un interruttore vuoto", "interruttore" not in d and d["termostati"] == ["climate.salotto", "climate.studio"])
+b.v("l'interruttore c'e' quando e' scelto", dati_pompa({**p, "interruttore": "switch.r"})["interruttore"] == "switch.r")
+
+b.sezione("10. Rinomina dentro una pompa")
+dati = {"circuito": "riscaldamento", "termostati": ["climate.a", "climate.b"], "interruttore": "switch.p"}
+b.v("un termostato rinominato si segue, al suo posto", rinomina_pompa(dati, "climate.b", "climate.bb")["termostati"] == ["climate.a", "climate.bb"])
+b.v("l'interruttore rinominato si segue", rinomina_pompa(dati, "switch.p", "switch.q")["interruttore"] == "switch.q")
+b.v("un id che non c'entra: None", rinomina_pompa(dati, "climate.z", "climate.y") is None)
+b.v("i dati originali non si toccano", dati["termostati"] == ["climate.a", "climate.b"])
 
 b.fine()

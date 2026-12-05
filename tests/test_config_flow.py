@@ -10,7 +10,9 @@ import asyncio
 import finto_ha  # noqa: F401
 from finto_ha import Banco, Entry, Hass, section
 
-from nexus_pompa_calore.config_flow import NexusPompaCaloreConfigFlow, NexusPompaCaloreOptionsFlow
+from finto_ha import ConfigSubentry
+
+from nexus_pompa_calore.config_flow import NexusPompaCaloreConfigFlow, NexusPompaCaloreOptionsFlow, PompaZonaFlow
 
 b = Banco("CONFIG FLOW")
 
@@ -141,6 +143,61 @@ async def main():
     b.v("e il fondo scala salvato", next(iter(campi(r["schema"])["animazione"][1].schema)).default == 30.0)
     r = await opzioni.async_step_init({"temperature": {"mandata": VERE["mandata"]}, "animazione": {"riferimento": 25}})
     b.v("anche nelle opzioni mandata e ritorno sono obbligatorie", r["type"] == "form" and r["errors"] == {"base": "mancano_obbligatorie"})
+
+    b.sezione("5. Pompe di zona: le sottovoci")
+    tipi = NexusPompaCaloreConfigFlow.async_get_supported_subentry_types(None)
+    b.v("la centrale offre un solo tipo di sottovoce, la pompa di zona",
+        list(tipi) == ["pompa_zona"] and tipi["pompa_zona"] is PompaZonaFlow)
+
+    giorno = ConfigSubentry("sv_giorno", "Giorno", {"circuito": "riscaldamento", "termostati": ["climate.salotto"], "interruttore": "switch.rele_giorno"})
+    centrale = Entry({"entita": {}}, subentries={"sv_giorno": giorno})
+
+    flusso = PompaZonaFlow(centrale)
+    r = await flusso.async_step_user()
+    c = campi(r["schema"])
+    b.v("modulo nuova pompa", r["type"] == "form" and r["step_id"] == "user")
+    b.v("campi: nome, circuito, termostati, interruttore", list(c) == ["nome", "circuito", "termostati", "interruttore"])
+    b.v("il nome e' obbligatorio e parte vuoto (nessun nome fisso)",
+        type(c["nome"][0]).__name__ == "Required" and c["nome"][0].description is None)
+    b.v("circuito predefinito: riscaldamento", c["circuito"][0].default == "riscaldamento")
+    b.v("termostati: solo climate, quanti se ne vogliono",
+        c["termostati"][1].config["domain"] == "climate" and c["termostati"][1].config["multiple"] is True)
+    b.v("termostati e interruttore sono facoltativi",
+        type(c["termostati"][0]).__name__ == "Optional" and type(c["interruttore"][0]).__name__ == "Optional")
+    b.v("l'interruttore accetta anche luci e sensori binari (i rele' si presentano cosi')",
+        {"switch", "light", "binary_sensor", "input_boolean"} == set(c["interruttore"][1].config["domain"]))
+
+    r = await flusso.async_step_user({"nome": " Notte ", "circuito": "riscaldamento",
+                                      "termostati": ["climate.camera", "climate.cameretta_1", "climate.cameretta_2", "climate.bagno_primo_piano"]})
+    b.v("pompa creata col nome scelto, ripulito", r["type"] == "create_entry" and r["title"] == "Notte")
+    b.v("quattro termostati, nessun interruttore nei dati",
+        r["data"] == {"circuito": "riscaldamento", "termostati": ["climate.camera", "climate.cameretta_1", "climate.cameretta_2", "climate.bagno_primo_piano"]})
+    r = await flusso.async_step_user({"nome": "Ricircolo", "circuito": "ricircolo", "interruttore": "switch.presa_ricircolo"})
+    b.v("solo interruttore va bene: ricircolo senza termostati",
+        r["type"] == "create_entry" and r["data"] == {"circuito": "ricircolo", "termostati": [], "interruttore": "switch.presa_ricircolo"})
+
+    r = await flusso.async_step_user({"nome": "giorno", "termostati": ["climate.studio"]})
+    b.v("nome gia' usato da un'altra pompa: errore sul nome", r["type"] == "form" and r["errors"] == {"nome": "nome_ripetuto"})
+    b.v("e il modulo torna con quello che si era scritto", campi(r["schema"])["termostati"][0].description == {"suggested_value": ["climate.studio"]})
+    r = await flusso.async_step_user({"nome": "Garage"})
+    b.v("senza termostati ne' interruttore: errore", r["errors"] == {"base": "nessuna_fonte"})
+
+    b.sezione("6. Pompe di zona: modificare")
+    flusso = PompaZonaFlow(centrale, "sv_giorno")
+    r = await flusso.async_step_reconfigure()
+    c = campi(r["schema"])
+    b.v("modulo di modifica precompilato col nome attuale", r["step_id"] == "reconfigure" and c["nome"][0].description == {"suggested_value": "Giorno"})
+    b.v("e coi termostati e l'interruttore attuali",
+        c["termostati"][0].description == {"suggested_value": ["climate.salotto"]}
+        and c["interruttore"][0].description == {"suggested_value": "switch.rele_giorno"})
+    r = await flusso.async_step_reconfigure({"nome": "Giorno", "circuito": "riscaldamento",
+                                             "termostati": ["climate.salotto", "climate.studio", "climate.bagno_piano_terra"]})
+    b.v("salvare col proprio nome non e' un nome ripetuto", r["type"] == "abort" and r["reason"] == "reconfigure_successful")
+    b.v("la modifica porta i tre termostati e toglie l'interruttore svuotato",
+        r["data"] == {"circuito": "riscaldamento", "termostati": ["climate.salotto", "climate.studio", "climate.bagno_piano_terra"]}
+        and r["subentry"] is giorno)
+    r = await flusso.async_step_reconfigure({"nome": "Zona giorno", "termostati": ["climate.salotto"]})
+    b.v("il nome si puo' cambiare: va nel titolo", r["title"] == "Zona giorno")
 
 
 asyncio.run(main())

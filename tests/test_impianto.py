@@ -189,6 +189,144 @@ async def main():
         not hass.avvisi.aperti
         and entry.options.get("entita", {}).get("ritorno") == "sensor.ritorno_nuovo")
 
+    await pompe_di_zona()
+
+
+def termostato(hass, entity_id, azione, attuale=None, voluta=None, modo="heat"):
+    """Un termostato come lo pubblica l'integrazione Vimar By-me (letto a Sandri)."""
+    attributi = {"hvac_action": azione}
+    if attuale is not None:
+        attributi["current_temperature"] = attuale
+    if voluta is not None:
+        attributi["temperature"] = voluta
+    hass.stati.imposta(entity_id, "off" if azione == "off" else modo, attributi)
+
+
+async def pompe_di_zona():
+    from finto_ha import ConfigSubentry
+
+    from nexus_pompa_calore.binary_sensor import PompaInFunzione, async_setup_entry
+    from nexus_pompa_calore.const import RITARDO_AVVISO
+
+    b.sezione("9. Pompe di zona: i gruppi di Sandri")
+    hass, entry = prepara()
+    giorno = ["climate.salotto", "climate.studio", "climate.bagno_piano_terra"]
+    notte = ["climate.camera_matrimoniale", "climate.cameretta_1", "climate.cameretta_2", "climate.bagno_primo_piano"]
+    termostato(hass, "climate.salotto", "heating", 17.5, 18)
+    termostato(hass, "climate.studio", "off", 14.6, 4)
+    termostato(hass, "climate.bagno_piano_terra", "idle", 16.5, 16)
+    for entity_id in notte:
+        termostato(hass, entity_id, "off", 14.2, 4)
+    termostato(hass, "climate.garage", "off", 11.6, 4)
+    hass.stati.imposta("switch.rele_notte", "off")
+    for entity_id in (*giorno, *notte, "climate.garage", "switch.rele_notte"):
+        hass.registro.aggiungi(entity_id, "vimar_byme_plus")
+    entry.subentries = {
+        "sv_giorno": ConfigSubentry("sv_giorno", "Giorno", {"circuito": "riscaldamento", "termostati": list(giorno)}),
+        "sv_notte": ConfigSubentry("sv_notte", "Notte", {"circuito": "riscaldamento", "termostati": list(notte), "interruttore": "switch.rele_notte"}),
+        "sv_garage": ConfigSubentry("sv_garage", "Garage", {"circuito": "riscaldamento", "termostati": ["climate.garage"]}),
+        "sv_altro": ConfigSubentry("sv_altro", "Non e' una pompa", {}, subentry_type="altro_tipo"),
+    }
+    tempo = [1000.0]
+    impianto = Impianto(hass, entry)
+    impianto._orologio = lambda: tempo[0]
+    await impianto.async_start()
+
+    b.v("tre pompe, nell'ordine in cui sono state aggiunte; le altre sottovoci si ignorano",
+        [nome for _, nome, _ in impianto.pompe] == ["Giorno", "Notte", "Garage"])
+    ascoltati = hass.stati.ascoltatori[0][0]
+    b.v("ascolta anche i termostati e il rele' delle pompe",
+        set(giorno) | set(notte) | {"climate.garage", "switch.rele_notte"} <= ascoltati)
+    g = impianto.pompe_stato["sv_giorno"]
+    b.v("Giorno stimata in funzione: il Salotto chiama", g["in_funzione"] is True and g["fonte"] == "stima")
+    b.v("chi chiama e' proprio il Salotto (l'idle del bagno non conta)", g["chiamano_ids"] == ["climate.salotto"])
+    n = impianto.pompe_stato["sv_notte"]
+    b.v("Notte segue il suo rele': ferma, nessun avviso", n["in_funzione"] is False and n["fonte"] == "interruttore" and not n["avviso"])
+    b.v("Garage spento: ferma", impianto.pompe_stato["sv_garage"]["in_funzione"] is False)
+
+    b.sezione("10. Il rele' che non parte: l'avviso matura col tempo")
+    mappa_scritture = []
+    impianto.async_add_listener(lambda: mappa_scritture.append(1))
+    termostato(hass, "climate.cameretta_1", "heating", 18.1, 20)
+    n = impianto.pompe_stato["sv_notte"]
+    b.v("la Cameretta 1 chiama e il rele' e' spento: incongruenza, ma ancora nessun avviso",
+        n["incongruenza"] is True and n["avviso"] is False)
+    b.v("un timer torna a guardare quando il ritardo e' passato",
+        len(hass.timer) == 1 and hass.timer[0][0] >= RITARDO_AVVISO)
+    tempo[0] += 30
+    termostato(hass, "climate.cameretta_1", "heating", 18.2, 20)
+    b.v("dopo 30 s ancora niente, e non si accumulano timer", not impianto.pompe_stato["sv_notte"]["avviso"] and len(hass.timer) == 1)
+    tempo[0] += RITARDO_AVVISO
+    prima = len(mappa_scritture)
+    hass.scatta_timer()
+    b.v("passato il ritardo il timer fa scattare l'avviso, e la card lo sa",
+        impianto.pompe_stato["sv_notte"]["avviso"] is True and len(mappa_scritture) > prima)
+    hass.stati.imposta("switch.rele_notte", "on")
+    n = impianto.pompe_stato["sv_notte"]
+    b.v("il rele' si chiude: in funzione, avviso e incongruenza spariscono",
+        n["in_funzione"] is True and not n["avviso"] and not n["incongruenza"])
+    hass.stati.imposta("switch.rele_notte", "off")
+    b.v("una nuova incongruenza riparte da zero (niente avviso immediato)", not impianto.pompe_stato["sv_notte"]["avviso"])
+    hass.stati.imposta("switch.rele_notte", "on")
+    b.v("rele' richiuso in tempo: il timer viene annullato", not hass.timer)
+
+    b.sezione("11. Cosa arriva alla card e al sensore")
+    hass.registro.aggiungi("binary_sensor.giorno_in_funzione", "nexus_pompa_calore", "pdc1_sv_giorno_in_funzione")
+    pompe = impianto.attributi["pompe"]
+    b.v("la mappa porta le tre pompe, in ordine", [p["nome"] for p in pompe] == ["Giorno", "Notte", "Garage"])
+    p = pompe[0]
+    b.v("per ogni pompa: circuito, termostati, chi chiama, stato e fonte",
+        p["circuito"] == "riscaldamento" and p["termostati"] == giorno and p["chiamano"] == ["climate.salotto"]
+        and p["in_funzione"] is True and p["fonte"] == "stima" and p["avviso"] is False)
+    b.v("e l'entita' del suo sensore, presa dal registro", p["entita"] == "binary_sensor.giorno_in_funzione")
+    b.v("Notte porta il suo rele'", pompe[1]["interruttore"] == "switch.rele_notte")
+    b.v("una lista nuova a ogni lettura (HA confronta in superficie)", impianto.attributi["pompe"] is not pompe)
+
+    aggiunte = []
+
+    def raccogli(entita, config_subentry_id=None):
+        aggiunte.append((config_subentry_id, entita))
+
+    hass.data["nexus_pompa_calore"] = {entry.entry_id: impianto}
+    await async_setup_entry(hass, entry, raccogli)
+    b.v("un sensore per pompa, ognuno attaccato alla sua sottovoce",
+        [sv for sv, _ in aggiunte] == ["sv_giorno", "sv_notte", "sv_garage"])
+    sensore = aggiunte[0][1][0]
+    b.v("id univoco legato alla sottovoce, non al nome", sensore.unique_id == "pdc1_sv_giorno_in_funzione")
+    b.v("un dispositivo per pompa, col nome scelto, appeso alla centrale",
+        sensore._attr_device_info["name"] == "Giorno" and sensore._attr_device_info["via_device"] == ("nexus_pompa_calore", "pdc1"))
+    b.v("classe «in funzione»", sensore.device_class == "running")
+    b.v("acceso quando la pompa gira, con la fonte negli attributi",
+        sensore.is_on is True and sensore.extra_state_attributes["fonte"] == "stima")
+    garage = aggiunte[2][1][0]
+    b.v("Garage spento: is_on falso, icona della pompa ferma", garage.is_on is False and garage.icon == "mdi:pump-off")
+    await sensore.async_added_to_hass()
+    termostato(hass, "climate.salotto", "idle", 18.1, 18)
+    b.v("il Salotto smette di chiamare: Giorno si ferma e il sensore si riscrive",
+        sensore.is_on is False and sensore.__dict__.get("scritture", 0) >= 1)
+
+    b.sezione("12. Termostati rinominati o tolti")
+    hass.bus.spara(finto_ha.EVENT_ENTITY_REGISTRY_UPDATED,
+                   {"action": "update", "entity_id": "climate.soggiorno", "old_entity_id": "climate.salotto", "changes": {}})
+    b.v("il termostato rinominato si segue dentro la sua pompa, e solo li'",
+        hass.config_entries.sottovoci_aggiornate[-1] == ("sv_giorno", {"circuito": "riscaldamento",
+            "termostati": ["climate.soggiorno", "climate.studio", "climate.bagno_piano_terra"]})
+        and len(hass.config_entries.sottovoci_aggiornate) == 1)
+    hass.registro.async_remove("climate.garage")
+    hass.stati._stati.pop("climate.garage")
+    hass.bus.spara(finto_ha.EVENT_ENTITY_REGISTRY_UPDATED, {"action": "remove", "entity_id": "climate.garage"})
+    avviso = next(iter(hass.avvisi.aperti.values()), {})
+    b.v("un termostato tolto davvero si dice, col nome della pompa",
+        "Garage: climate.garage" in avviso.get("translation_placeholders", {}).get("voci", ""))
+    hass.stati.imposta("switch.yaml_senza_registro", "on")
+    entry.subentries["sv_r"] = ConfigSubentry("sv_r", "Ricircolo", {"circuito": "ricircolo", "termostati": [], "interruttore": "switch.yaml_senza_registro"})
+    b.v("un interruttore senza registro ma vivo non e' «sparito»",
+        not any("yaml_senza_registro" in v for v in impianto._senza_entita()))
+    b.v("e la pompa di ricircolo segue il suo interruttore", impianto._calcola_pompa("sv_r", entry.subentries["sv_r"].data)["in_funzione"] is True)
+
+    await impianto.async_stop()
+    b.v("all'arresto non resta nessun timer", not hass.timer and not impianto._timer)
+
 
 asyncio.run(main())
 b.fine()

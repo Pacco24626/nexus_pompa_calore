@@ -19,6 +19,9 @@ Un dispositivo col nome che scegli (predefinito «Centrale Termica») e tre sens
 | **Salto termico** | mandata meno ritorno, al decimo. Negativo quando il ritorno è più caldo (sbrinamento). Da Home Assistant 2025.12 usa la classe «differenza di temperatura», che non si converte in Fahrenheit sbagliando lo zero. |
 | **Mappa impianto** | diagnostico: le entità collegate, le opzioni e i valori calcolati. È il sensore da indicare nella card. |
 
+Per ogni [pompa di zona](#pompe-di-zona) aggiunta nasce in più un dispositivo col suo nome e un
+sensore **In funzione**.
+
 ## La card
 
 Unità esterna, riscaldamento e accumulo ACS, con le tubazioni di mandata e ritorno.
@@ -43,6 +46,38 @@ animazioni: true          # facoltativo: false ferma il disegno
 
 Si aggiunge anche dall'editor delle plance cercando **Nexus Pompa di Calore**. La card la
 serve e la registra l'integrazione: nessuna risorsa da aggiungere a mano.
+
+## Pompe di zona
+
+Da zero a quante ne servono, ognuna col **nome che scegli** («Giorno», «Notte», «Garage»,
+«Ricircolo»...). Si aggiungono da **Impostazioni → Dispositivi e servizi → Nexus Pompa di
+Calore → Aggiungi pompa di zona**; ognuna poi si modifica o si toglie per conto suo.
+
+| Campo | Cosa serve |
+|---|---|
+| **Nome** | libero; diventa il nome del dispositivo. Due pompe non possono chiamarsi uguale. |
+| **Circuito** | *Riscaldamento* per le zone, *Ricircolo ACS* per la pompa dell'acqua calda sanitaria. |
+| **Termostati** | uno o più termostati serviti da quella pompa, liberamente: lo stesso termostato può stare anche in più pompe. |
+| **Interruttore** | facoltativo: il relè, la presa o l'ingresso che dice se la pompa gira (`switch`, `light`, `input_boolean`, `binary_sensor`). |
+
+Serve almeno uno fra termostati e interruttore. Il sensore **In funzione** si decide così:
+
+- con l'**interruttore**, è il suo stato: è la verità;
+- con i soli **termostati**, è **stimato**: in funzione se almeno uno chiama. Un termostato
+  chiama quando dice di stare scaldando (`hvac_action` = `heating`); se non lo dice, quando
+  è acceso e la temperatura è sotto quella voluta;
+- con **entrambi**, se un termostato chiama e la pompa resta ferma per più di **due minuti**
+  compare un avviso: bordo ambra sulla zona e una tessera sotto il disegno.
+
+Gli attributi del sensore dicono la fonte (`interruttore`, `stima`, `nessuna`), quali
+termostati chiamano e se l'avviso è acceso.
+
+Nella card le pompe compaiono in una fascia **sotto il disegno della centrale**, raggruppate
+per circuito: il collettore di mandata e ritorno, per ogni pompa il circolatore (gira quando
+la pompa è in funzione) e il riquadro della zona coi suoi termostati e le temperature. Le
+colonne si adattano alla larghezza: una sul telefono, fino a quattro sullo schermo grande.
+Un tocco su una zona apre il sensore della pompa, un tocco su un termostato apre il termostato.
+Senza pompe la card resta com'era.
 
 ## Installazione
 

@@ -14,7 +14,7 @@
  * Le funzioni di calcolo sono esportate e si provano a tavolino: tests/test_card.mjs
  */
 
-const VERSIONE_CARD = "1.1.0";
+const VERSIONE_CARD = "1.2.0";
 const DOMINIO = "nexus_pompa_calore";
 const RUOLO_MAPPA = "mappa_pompa_calore";
 const NOME_INTEGRAZIONE = "Nexus Pompa di Calore";
@@ -131,7 +131,7 @@ svg { display: block; width: 100%; height: auto; }
 .tessera.buono  { --ns-tessera-fondo: rgba(46,158,107,0.12); --ns-tessera-testo: #2E9E6B; --ns-tessera-bordo: rgba(46,158,107,0.35); }
 .tessera.allarme { animation: ns-pulsa 1.8s ease-in-out infinite; }
 
-.scena {
+.scena, .zone {
   --ns-fondo: #F4F8FC;
   --ns-riquadro: #FFFFFF;
   --ns-bordo: #E1E6EC;
@@ -146,7 +146,7 @@ svg { display: block; width: 100%; height: auto; }
   --ns-muro: #F1F4F8;
   --ns-vetro: #E3EDF7;
 }
-.scena.scuro {
+.scena.scuro, .zone.scuro {
   --ns-fondo: #151B22;
   --ns-riquadro: #1E262F;
   --ns-bordo: #2E3945;
@@ -186,13 +186,38 @@ svg { display: block; width: 100%; height: auto; }
 
 .spia.acceso { animation: ns-pulsa 2.2s ease-in-out infinite; }
 
+/* Pompe di zona: la fascia sotto la scena, disegnata in pixel veri */
+.zone {
+  margin-top: 8px; border-radius: 12px; background: var(--ns-fondo);
+  font-family: var(--ha-font-family-body, Roboto, system-ui, sans-serif);
+}
+.zone[hidden] { display: none; }
+.zone svg { display: block; width: 100%; }
+.zone .zt { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; fill: var(--ns-etichetta); }
+.zone .zn { font-size: 13px; font-weight: 500; fill: var(--ns-etichetta); }
+.zone .nm { font-size: 15px; font-weight: 700; fill: var(--ns-testo); }
+.zone .st { font-size: 13px; font-weight: 500; }
+.zone .src { font-size: 12px; fill: var(--ns-etichetta); }
+.zone .chn { font-size: 13px; fill: var(--ns-testo); }
+.zone .cht { font-size: 13px; font-weight: 500; fill: var(--ns-etichetta); font-variant-numeric: tabular-nums; }
+.zone .apri { cursor: pointer; }
+.zone .apri:hover .fondo:not(.allerta) { stroke: var(--ns-linea); }
+.fl { stroke-dasharray: 9 13; stroke-linecap: round; opacity: 0; }
+.fl.in-moto { opacity: 1; animation: ns-zona 1s linear infinite; }
+.fl.contro.in-moto { animation-direction: reverse; }
+@keyframes ns-zona { to { stroke-dashoffset: -22; } }
+.girante { transform-box: fill-box; transform-origin: center; }
+.girante.in-moto { animation: ns-gira 1.2s linear infinite; }
+.chiama { animation: ns-pulsa 2.2s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   .flusso.in-moto, .ventola.in-moto, .raggi.in-moto, .respira.in-moto,
-  .spia.acceso, .tessera.allarme { animation: none; }
+  .spia.acceso, .tessera.allarme, .fl.in-moto, .girante.in-moto, .chiama { animation: none; }
   .respira.in-moto { opacity: 1; }
 }
 .senza-moto .flusso.in-moto, .senza-moto .ventola.in-moto, .senza-moto .raggi.in-moto,
-.senza-moto .respira.in-moto, .senza-moto .spia.acceso { animation: none; }
+.senza-moto .respira.in-moto, .senza-moto .spia.acceso,
+.senza-moto .fl.in-moto, .senza-moto .girante.in-moto, .senza-moto .chiama { animation: none; }
 .senza-moto .respira.in-moto { opacity: 1; }
 `;
 
@@ -475,6 +500,145 @@ function aggiornaScena(ctx) {
 }
 
 // -----------------------------------------------------------------------------
+// Pompe di zona: la fascia sotto la scena
+// -----------------------------------------------------------------------------
+// La scena scala col riquadro; la fascia no: e' disegnata in pixel veri, cosi'
+// i nomi delle stanze restano leggibili anche su un telefono, e le colonne
+// diventano meno invece di rimpicciolirsi.
+const CIRCUITI_ZONA = [
+  { chiave: "riscaldamento", titolo: "ZONE RISCALDAMENTO", mandata: "#DE4A51" },
+  { chiave: "ricircolo", titolo: "RICIRCOLO ACS", mandata: "#E07A2F" },
+];
+const VERDE = "#2E9E6B";
+const AMBRA = "#E07A2F";
+const RITORNO_ZONA = "#3C84C6";
+
+/** Quante colonne di pompe, dalla larghezza vera in pixel. */
+export function colonneZone(larghezza, quante) {
+  const massimo = larghezza < 340 ? 1 : larghezza < 480 ? 2 : larghezza < 700 ? 3 : 4;
+  return Math.max(1, Math.min(quante, massimo));
+}
+
+/** La riga sotto il nome: da dove viene lo stato, e quanti termostati chiamano. */
+export function fontePompa(pompa) {
+  const n = (pompa.termostati || []).length;
+  const c = (pompa.chiamano || []).length;
+  const frase =
+    n === 1 ? (c ? "chiama" : "non chiama")
+      : c === 0 ? "nessuno chiama"
+        : `${c} di ${n} ${c === 1 ? "chiama" : "chiamano"}`;
+  if (pompa.fonte === "interruttore") return n ? `Relè · ${frase}` : "Da interruttore";
+  if (pompa.fonte === "stima") return `Stimata · ${frase}`;
+  return "Nessuna lettura";
+}
+
+/** Le tessere d'avviso: un termostato chiama da troppo e la pompa resta ferma. */
+export function tessereZone(pompe) {
+  return (pompe || [])
+    .filter((p) => p && p.avviso)
+    .map((p) => ({ testo: `${p.nome}: un termostato chiama ma la pompa è ferma`, classe: "avviso allarme" }));
+}
+
+function accorcia(testo, massimo) {
+  const t = String(testo === null || testo === undefined ? "" : testo);
+  return t.length > massimo ? `${t.slice(0, Math.max(1, massimo - 1))}…` : t;
+}
+
+function statoPompa(pompa) {
+  if (pompa.avviso) return { testo: "Chiama, pompa ferma", colore: AMBRA };
+  if (pompa.in_funzione === true) return { testo: "In funzione", colore: VERDE };
+  if (pompa.in_funzione === false) return { testo: "Ferma", colore: "var(--ns-etichetta)" };
+  return { testo: "Non disponibile", colore: "var(--ns-etichetta)" };
+}
+
+function simboloPompa(cx, cy, inFunzione) {
+  const colore = inFunzione === true ? VERDE : "var(--ns-linea)";
+  const ignota = inFunzione !== true && inFunzione !== false;
+  const pale = [0, 120, 240]
+    .map((r) => `<path d="M0 -2 C 5 -11, 14 -12, 15 -5 C 10 -4, 5 -3, 0 -2 Z" transform="rotate(${r})" fill="${colore}"/>`)
+    .join("");
+  return `<circle cx="${cx}" cy="${cy}" r="19" fill="var(--ns-riquadro)" stroke="${colore}" stroke-width="3"${ignota ? ' stroke-dasharray="4 4"' : ""}/>
+    <g transform="translate(${cx} ${cy})"><g class="girante${inFunzione === true ? " in-moto" : ""}"><circle r="14" fill="none"/>${pale}</g><circle r="3.5" fill="${colore}"/></g>`;
+}
+
+function tubo(d, colore, spessore, inMoto, contro) {
+  return `<path d="${d}" stroke="${colore}" stroke-width="${spessore}" fill="none" stroke-linecap="round" opacity="${inMoto ? 1 : 0.35}"/>
+    <path class="fl${contro ? " contro" : ""}${inMoto ? " in-moto" : ""}" d="${d}" stroke="#FFFFFF" stroke-width="${Math.max(2, spessore - 4)}" fill="none"/>`;
+}
+
+/**
+ * La fascia delle pompe di zona, in SVG a misura reale.
+ *
+ * `pompe` e' l'elenco che l'integrazione pubblica nella mappa; `termostato(id)`
+ * dice come mostrare un termostato ({nome, valore, spento}). Tutto cio' che si
+ * decide (in funzione, fonte, chi chiama, avviso) lo ha gia' deciso Python:
+ * qui si disegna e basta. Senza pompe restituisce null e la card resta com'era.
+ */
+export function svgZone(pompe, termostato, larghezza) {
+  const elenco = (pompe || []).filter(Boolean);
+  if (!elenco.length || !(larghezza > 0)) return null;
+  const W = Math.round(larghezza);
+  const chiaviNote = new Set(CIRCUITI_ZONA.map((c) => c.chiave));
+  let y = 4;
+  let svg = "";
+  for (const circuito of CIRCUITI_ZONA) {
+    const lista = elenco.filter((p) => (chiaviNote.has(p.circuito) ? p.circuito : "riscaldamento") === circuito.chiave);
+    if (!lista.length) continue;
+    const attive = lista.filter((p) => p.in_funzione === true).length;
+    const conto = W < 360 ? `${attive}/${lista.length}` : `${attive} di ${lista.length} in funzione`;
+    svg += `<text x="14" y="${y + 20}" class="zt">${circuito.titolo}</text>
+      <text x="${W - 14}" y="${y + 20}" class="zn" text-anchor="end">${conto}</text>`;
+    y += 30;
+    const colonne = colonneZone(W, lista.length);
+    const larghezzaColonna = (W - 12) / colonne;
+    for (let r = 0; r < lista.length; r += colonne) {
+      const riga = lista.slice(r, r + colonne);
+      const piuTermostati = Math.max(0, ...riga.map((p) => (p.termostati || []).length));
+      const y0 = y + 6;
+      const py = y0 + 56;
+      const alto = py + 30;
+      const altezzaRiquadro = 74 + piuTermostati * 24;
+      const rigaInMoto = riga.some((p) => p.in_funzione === true);
+      const fine = Math.round(6 + larghezzaColonna * riga.length - larghezzaColonna / 2 + 16);
+      svg += tubo(`M6 ${y0} H${fine}`, circuito.mandata, 8, rigaInMoto, false);
+      svg += tubo(`M6 ${y0 + 14} H${fine + 26}`, RITORNO_ZONA, 8, rigaInMoto, true);
+      svg += `<path d="M10 ${y0 - 6} L18 ${y0} L10 ${y0 + 6}" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>`;
+      riga.forEach((pompa, k) => {
+        const cx = Math.round(6 + larghezzaColonna * (k + 0.5) - 10);
+        const px = Math.round(6 + larghezzaColonna * k + 6);
+        const pw = Math.round(larghezzaColonna - 12);
+        const stato = statoPompa(pompa);
+        const gira = pompa.in_funzione === true;
+        svg += tubo(`M${cx} ${y0} V${py - 19} M${cx} ${py + 19} V${alto}`, circuito.mandata, 7, gira, false);
+        svg += tubo(`M${cx + 26} ${alto} V${y0 + 14}`, RITORNO_ZONA, 7, gira, false);
+        const apriPompa = pompa.entita || pompa.interruttore;
+        svg += `<g${apriPompa ? ` class="apri" data-apri="${testoSicuro(apriPompa)}"` : ""}><title>${testoSicuro(pompa.nome)}</title>${simboloPompa(cx, py, pompa.in_funzione)}</g>`;
+        // Il riquadro della zona apre la pompa come il suo circolatore; le righe dei
+        // termostati, disegnate sopra, aprono ognuna il proprio termostato.
+        svg += `<g${apriPompa ? ` class="apri" data-apri="${testoSicuro(apriPompa)}"` : ""}>`;
+        svg += `<rect class="fondo${pompa.avviso ? " allerta" : ""}" x="${px}" y="${alto}" width="${pw}" height="${altezzaRiquadro}" rx="12" fill="var(--ns-riquadro)" stroke="${pompa.avviso ? AMBRA : "var(--ns-bordo)"}" stroke-width="${pompa.avviso ? 2.5 : 1.5}"/>`;
+        svg += `<text x="${px + 12}" y="${alto + 24}" class="nm">${testoSicuro(accorcia(pompa.nome, Math.max(6, Math.floor((pw - 24) / 8.5))))}</text>`;
+        svg += `<text x="${px + 12}" y="${alto + 44}" class="st" fill="${stato.colore}">${stato.testo}</text>`;
+        svg += `<text x="${px + 12}" y="${alto + 62}" class="src">${testoSicuro(fontePompa(pompa))}</text></g>`;
+        const budget = Math.max(6, Math.floor((pw - 88) / 6.8));
+        (pompa.termostati || []).forEach((id, j) => {
+          const info = (termostato && termostato(id)) || { nome: id, valore: "", spento: false };
+          const ch = (pompa.chiamano || []).includes(id);
+          const ty = alto + 86 + j * 24;
+          svg += `<g class="apri" data-apri="${testoSicuro(id)}" opacity="${info.spento ? 0.5 : 1}"><title>${testoSicuro(info.nome)}</title>
+            <rect x="${px + 4}" y="${ty - 15}" width="${pw - 8}" height="22" rx="6" fill="transparent"/>
+            <circle class="${ch ? "chiama" : ""}" cx="${px + 18}" cy="${ty - 4}" r="5" fill="${ch ? AMBRA : "none"}" stroke="${ch ? AMBRA : "var(--ns-linea)"}" stroke-width="1.8"${info.spento ? ' stroke-dasharray="2 2"' : ""}/>
+            <text x="${px + 30}" y="${ty}" class="chn">${testoSicuro(accorcia(info.nome, budget))}</text>
+            <text x="${px + pw - 12}" y="${ty}" class="cht" text-anchor="end">${testoSicuro(info.valore || "")}</text></g>`;
+        });
+      });
+      y = alto + altezzaRiquadro + 18;
+    }
+  }
+  return { svg: `<svg width="${W}" height="${y}" viewBox="0 0 ${W} ${y}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`, altezza: y };
+}
+
+// -----------------------------------------------------------------------------
 // La card: tutto quello che serve lo legge dal sensore «Mappa impianto»
 // -----------------------------------------------------------------------------
 function testoSicuro(testo) {
@@ -530,13 +694,16 @@ class NexusPompaCaloreCard extends HTMLElement {
 
   disconnectedCallback() {
     if (this._osservatore) this._osservatore.disconnect();
+    if (this._osservatoreZone) this._osservatoreZone.disconnect();
   }
 
   connectedCallback() {
     if (this._osservatore && this._scena) this._osservatore.observe(this._scena);
+    if (this._osservatoreZone && this._zone) this._osservatoreZone.observe(this._zone);
     // Appena attaccata la card ha una larghezza: i numeri si rimisurano subito,
     // senza aspettare un disegno che in una scheda in secondo piano non arriva.
     this._riscriviValori();
+    this._disegnaZone();
   }
 
   _mappa() {
@@ -594,10 +761,13 @@ class NexusPompaCaloreCard extends HTMLElement {
     const firma = `avviso|${testo}`;
     if (this._firma === firma) return;
     if (this._osservatore) this._osservatore.disconnect();
+    if (this._osservatoreZone) this._osservatoreZone.disconnect();
     this._firma = firma;
     this._firmaTessere = null;
+    this._firmaZone = null;
     this._rif = null;
     this._scena = null;
+    this._zone = null;
     this.shadowRoot.innerHTML = `<style>${STILE}</style><ha-card><div class="avviso-mappa">${testoSicuro(testo)}</div></ha-card>`;
   }
 
@@ -609,21 +779,77 @@ class NexusPompaCaloreCard extends HTMLElement {
         ${titolo ? `<div class="testata">${testoSicuro(titolo)}</div>` : ""}
         <div class="corpo">
           <div class="scena">${disegnaScena(mappa)}</div>
+          <div class="zone" hidden></div>
           <div class="tessere"></div>
         </div>
       </ha-card>`;
     this._scena = radice.querySelector(".scena");
+    this._zone = radice.querySelector(".zone");
     this._tessere = radice.querySelector(".tessere");
     this._firmaTessere = null;
+    this._firmaZone = null;
     this._rif = riferimenti(this._scena);
     Object.entries(this._rif.riquadri).forEach(([slot, nodo]) => {
       nodo.addEventListener("click", () => this._apri(slot));
     });
+    // Un ascoltatore solo per tutta la fascia: il disegno si rifa' spesso, e
+    // ogni pompa o termostato porta in data-apri l'entita' da aprire.
+    this._zone.addEventListener("click", (evento) => {
+      const nodo = evento.target && evento.target.closest ? evento.target.closest("[data-apri]") : null;
+      if (nodo) this._apriEntita(nodo.dataset.apri);
+    });
     if (this._osservatore) this._osservatore.disconnect();
+    if (this._osservatoreZone) this._osservatoreZone.disconnect();
     if (typeof ResizeObserver !== "undefined") {
       this._osservatore = new ResizeObserver(() => this._riscriviValori());
       this._osservatore.observe(this._scena);
+      this._osservatoreZone = new ResizeObserver(() => this._disegnaZone());
+      this._osservatoreZone.observe(this._zone);
     }
+  }
+
+  /** Come mostrare un termostato nella fascia: nome, temperatura, se e' spento. */
+  _termostato(id) {
+    const stato = this._hass ? this._hass.states[id] : null;
+    if (!stato) return { nome: id, valore: "assente", spento: true };
+    const nome = (stato.attributes && stato.attributes.friendly_name) || id;
+    if (!valido(stato)) return { nome, valore: "n.d.", spento: true };
+    const t = numero(stato.attributes ? stato.attributes.current_temperature : null);
+    return {
+      nome,
+      valore: t === null ? "" : `${this._numeroTesto(t, 1)}°`,
+      spento: String(stato.state).toLowerCase() === "off",
+    };
+  }
+
+  /**
+   * Ridisegna la fascia delle pompe solo se e' cambiato qualcosa che si vede:
+   * Home Assistant passa un hass nuovo a ogni stato che cambia in casa.
+   */
+  _disegnaZone() {
+    if (!this._zone) return;
+    const mappa = this._mappa();
+    const pompe = mappa && Array.isArray(mappa.pompe) ? mappa.pompe : [];
+    if (!pompe.length) {
+      if (this._firmaZone !== "") {
+        this._zone.hidden = true;
+        this._zone.innerHTML = "";
+        this._firmaZone = "";
+      }
+      return;
+    }
+    // Prima di misurare: nascosta non ha larghezza, e senza larghezza non si
+    // disegnerebbe mai.
+    this._zone.hidden = false;
+    const larghezza = this._zone.clientWidth;
+    if (!larghezza) return; // non ancora a video: ci pensa l'osservatore
+    const termostati = {};
+    pompe.forEach((p) => (p.termostati || []).forEach((id) => { termostati[id] = this._termostato(id); }));
+    const firma = JSON.stringify([Math.round(larghezza), pompe, termostati]);
+    if (firma === this._firmaZone) return;
+    this._firmaZone = firma;
+    const disegno = svgZone(pompe, (id) => termostati[id], larghezza);
+    this._zone.innerHTML = disegno ? disegno.svg : "";
   }
 
   /** Quante unita' del disegno stanno in un pixel: 0 se la card non e' ancora a video. */
@@ -659,10 +885,14 @@ class NexusPompaCaloreCard extends HTMLElement {
   _apri(slot) {
     const id = this._entita()[slot];
     if (!id) return;
+    this._apriEntita(id);
+  }
+
+  _apriEntita(id) {
     // Un'entita' ritirata dal gateway non ha piu' una finestra da aprire: il
     // dialogo verrebbe su vuoto e sembrerebbe un guasto della scheda. Si
     // guarda lo stato e non il registro, perche' qui e' tutto cio' che c'e'.
-    if (!this._hass || !this._hass.states[id]) return;
+    if (!id || !this._hass || !this._hass.states[id]) return;
     this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
   }
 
@@ -718,7 +948,18 @@ class NexusPompaCaloreCard extends HTMLElement {
     } catch (errore) {
       console.error(`${NOME_INTEGRAZIONE}: disegno non aggiornato`, errore);
     }
+    tessereZone(Array.isArray(mappa.pompe) ? mappa.pompe : []).forEach((t) => tessere.push(t));
     this._disegnaTessere(tessere);
+
+    if (this._zone) {
+      this._zone.classList.toggle("scuro", Boolean(this._hass.themes && this._hass.themes.darkMode));
+      this._zone.classList.toggle("senza-moto", this._config.animazioni === false);
+    }
+    try {
+      this._disegnaZone();
+    } catch (errore) {
+      console.error(`${NOME_INTEGRAZIONE}: pompe di zona non disegnate`, errore);
+    }
   }
 
   _disegnaTessere(tessere) {

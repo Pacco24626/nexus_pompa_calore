@@ -3,6 +3,10 @@
 Le entita' si scelgono in tre sezioni (temperature, funzionamento, altro) e il
 modulo arriva gia' compilato con quelle riconosciute dal nome. Le stesse sezioni
 tornano in «Configura», con in piu' il fondo scala delle animazioni.
+
+Le pompe di zona sono sottovoci: nella pagina dell'integrazione c'e' «Aggiungi
+pompa di zona», e ogni pompa si modifica o si toglie per conto suo. Il nome lo
+sceglie chi installa; i termostati del suo gruppo sono quanti si vuole.
 """
 
 from __future__ import annotations
@@ -11,21 +15,44 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentry,
+    ConfigSubentryFlow,
+    OptionsFlow,
+    SubentryFlowResult,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_CIRCUITO,
     CONF_ENTITA,
+    CONF_INTERRUTTORE,
     CONF_NOME,
     CONF_RIFERIMENTO,
+    CONF_TERMOSTATI,
     DOMAIN,
     NOME_PREDEFINITO,
     RIFERIMENTO_PREDEFINITO,
+    SOTTOVOCE_POMPA,
 )
-from .logica import SEZIONI, SLOT, entita_da_modulo, errori_entita, proposte
+from .logica import (
+    CIRCUITI,
+    DOMINI_INTERRUTTORE,
+    SEZIONI,
+    SLOT,
+    dati_pompa,
+    entita_da_modulo,
+    errori_entita,
+    errori_pompa,
+    pompa_da_modulo,
+    proposte,
+)
 
 SEZIONE_ANIMAZIONE = "animazione"
 
@@ -89,6 +116,81 @@ class NexusPompaCaloreConfigFlow(ConfigFlow, domain=DOMAIN):
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         return NexusPompaCaloreOptionsFlow()
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        return {SOTTOVOCE_POMPA: PompaZonaFlow}
+
+
+def _schema_pompa(valori: Mapping[str, Any]) -> vol.Schema:
+    """Il modulo di una pompa. Valori suggeriti e non predefiniti: cosi' i
+    termostati e l'interruttore si possono anche svuotare."""
+
+    def suggerito(chiave: str) -> dict[str, Any] | None:
+        valore = valori.get(chiave)
+        return {"suggested_value": valore} if valore else None
+
+    return vol.Schema(
+        {
+            vol.Required(CONF_NOME, description=suggerito(CONF_NOME)): selector.TextSelector(),
+            vol.Required(
+                CONF_CIRCUITO, default=valori.get(CONF_CIRCUITO) or CIRCUITI[0]
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=list(CIRCUITI),
+                    translation_key=CONF_CIRCUITO,
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            ),
+            vol.Optional(CONF_TERMOSTATI, description=suggerito(CONF_TERMOSTATI)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain="climate", multiple=True)
+            ),
+            vol.Optional(CONF_INTERRUTTORE, description=suggerito(CONF_INTERRUTTORE)): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=list(DOMINI_INTERRUTTORE))
+            ),
+        }
+    )
+
+
+class PompaZonaFlow(ConfigSubentryFlow):
+    """Aggiunge o modifica una pompa di zona."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return self._modulo("user", user_input, None)
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return self._modulo("reconfigure", user_input, self._get_reconfigure_subentry())
+
+    def _altri_nomi(self, escluso: str | None) -> list[str]:
+        voce = self._get_entry()
+        return [
+            sottovoce.title
+            for chiave, sottovoce in voce.subentries.items()
+            if sottovoce.subentry_type == SOTTOVOCE_POMPA and chiave != escluso
+        ]
+
+    def _modulo(
+        self, passo: str, user_input: dict[str, Any] | None, esistente: ConfigSubentry | None
+    ) -> SubentryFlowResult:
+        errori: dict[str, str] = {}
+        if user_input is not None:
+            pompa = pompa_da_modulo(user_input)
+            errori = errori_pompa(pompa, self._altri_nomi(esistente.subentry_id if esistente else None))
+            if not errori:
+                if esistente is None:
+                    return self.async_create_entry(title=pompa[CONF_NOME], data=dati_pompa(pompa))
+                return self.async_update_and_abort(
+                    self._get_entry(), esistente, title=pompa[CONF_NOME], data=dati_pompa(pompa)
+                )
+            valori: Mapping[str, Any] = pompa
+        elif esistente is not None:
+            valori = {CONF_NOME: esistente.title, **dict(esistente.data)}
+        else:
+            valori = {CONF_CIRCUITO: CIRCUITI[0]}
+        return self.async_show_form(step_id=passo, data_schema=_schema_pompa(valori), errors=errori)
 
 
 class NexusPompaCaloreOptionsFlow(OptionsFlow):

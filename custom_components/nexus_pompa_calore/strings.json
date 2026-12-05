@@ -109,6 +109,65 @@
       "entita_ripetuta": "La stessa entita' e' scelta per due voci diverse."
     }
   },
+  "config_subentries": {
+    "pompa_zona": {
+      "initiate_flow": {
+        "user": "Aggiungi pompa di zona",
+        "reconfigure": "Modifica pompa di zona"
+      },
+      "entry_type": "Pompa di zona",
+      "step": {
+        "user": {
+          "title": "Pompa di zona",
+          "description": "Una pompa del circuito, col nome che vuoi e i termostati che serve. Compare nella card sotto il disegno della centrale e nasce un sensore «In funzione».",
+          "data": {
+            "nome": "Nome",
+            "circuito": "Circuito",
+            "termostati": "Termostati della zona",
+            "interruttore": "Interruttore o relè della pompa"
+          },
+          "data_description": {
+            "nome": "Il nome che vuoi tu: «Giorno», «Notte», «Garage»... diventa il nome del dispositivo.",
+            "circuito": "Riscaldamento per le zone, ricircolo per la pompa che fa girare l'acqua calda sanitaria.",
+            "termostati": "Uno o più termostati serviti da questa pompa. Quando almeno uno chiama, la pompa dovrebbe girare.",
+            "interruttore": "Facoltativo. Se c'è, dice lo stato vero della pompa; senza, lo stato è stimato dai termostati."
+          }
+        },
+        "reconfigure": {
+          "title": "Modifica pompa di zona",
+          "description": "Cambia nome, circuito, termostati o interruttore. Il sensore «In funzione» resta lo stesso.",
+          "data": {
+            "nome": "Nome",
+            "circuito": "Circuito",
+            "termostati": "Termostati della zona",
+            "interruttore": "Interruttore o relè della pompa"
+          },
+          "data_description": {
+            "nome": "Il nome che vuoi tu: «Giorno», «Notte», «Garage»... diventa il nome del dispositivo.",
+            "circuito": "Riscaldamento per le zone, ricircolo per la pompa che fa girare l'acqua calda sanitaria.",
+            "termostati": "Uno o più termostati serviti da questa pompa. Quando almeno uno chiama, la pompa dovrebbe girare.",
+            "interruttore": "Facoltativo. Se c'è, dice lo stato vero della pompa; senza, lo stato è stimato dai termostati."
+          }
+        }
+      },
+      "error": {
+        "nome_vuoto": "Scrivi un nome per la pompa.",
+        "nome_ripetuto": "C'è già una pompa con questo nome.",
+        "nessuna_fonte": "Scegli almeno un termostato o l'interruttore: senza, lo stato della pompa non si può sapere."
+      },
+      "abort": {
+        "reconfigure_successful": "Pompa di zona aggiornata."
+      }
+    }
+  },
+  "selector": {
+    "circuito": {
+      "options": {
+        "riscaldamento": "Riscaldamento",
+        "ricircolo": "Ricircolo ACS"
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "mappa": {
@@ -126,12 +185,17 @@
       "salto_termico": {
         "name": "Salto termico"
       }
+    },
+    "binary_sensor": {
+      "in_funzione": {
+        "name": "In funzione"
+      }
     }
   },
   "issues": {
     "entita_sparite": {
       "title": "Grandezze non piu' pubblicate: {nome}",
-      "description": "Queste voci della configurazione puntano a entita' che non esistono piu': **{voci}**.\n\nSuccede quando il gateway smette di pubblicare una grandezza che l'impianto non alimenta - per esempio con una pompa di calore collegata al cloud, che non da' frequenza, portata, COP ne' gli interruttori.\n\nNon e' stato cambiato niente da solo. Apri le opzioni dell'integrazione e togli le voci che non servono piu', oppure collegale a un'altra entita'."
+      "description": "Queste voci della configurazione puntano a entita' che non esistono piu': **{voci}**.\n\nSuccede quando il gateway smette di pubblicare una grandezza che l'impianto non alimenta - per esempio con una pompa di calore collegata al cloud, che non da' frequenza, portata, COP ne' gli interruttori.\n\nNon e' stato cambiato niente da solo. Apri le opzioni dell'integrazione e togli le voci che non servono piu', oppure collegale a un'altra entita'. Le voci che cominciano col nome di una pompa di zona si correggono da «Modifica» su quella pompa."
     }
   }
 }

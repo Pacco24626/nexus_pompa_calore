@@ -109,6 +109,65 @@
       "entita_ripetuta": "The same entity is selected for two different fields."
     }
   },
+  "config_subentries": {
+    "pompa_zona": {
+      "initiate_flow": {
+        "user": "Add zone pump",
+        "reconfigure": "Edit zone pump"
+      },
+      "entry_type": "Zone pump",
+      "step": {
+        "user": {
+          "title": "Zone pump",
+          "description": "A circuit pump, with the name you choose and the thermostats it serves. It appears in the card below the plant drawing and gets a «Running» sensor.",
+          "data": {
+            "nome": "Name",
+            "circuito": "Circuit",
+            "termostati": "Zone thermostats",
+            "interruttore": "Pump switch or relay"
+          },
+          "data_description": {
+            "nome": "Any name you like: «Day», «Night», «Garage»... it becomes the device name.",
+            "circuito": "Heating for the zones, recirculation for the domestic hot water loop pump.",
+            "termostati": "One or more thermostats served by this pump. When at least one calls for heat, the pump should run.",
+            "interruttore": "Optional. When present it gives the real pump state; without it the state is estimated from the thermostats."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit zone pump",
+          "description": "Change the name, circuit, thermostats or switch. The «Running» sensor stays the same.",
+          "data": {
+            "nome": "Name",
+            "circuito": "Circuit",
+            "termostati": "Zone thermostats",
+            "interruttore": "Pump switch or relay"
+          },
+          "data_description": {
+            "nome": "Any name you like: «Day», «Night», «Garage»... it becomes the device name.",
+            "circuito": "Heating for the zones, recirculation for the domestic hot water loop pump.",
+            "termostati": "One or more thermostats served by this pump. When at least one calls for heat, the pump should run.",
+            "interruttore": "Optional. When present it gives the real pump state; without it the state is estimated from the thermostats."
+          }
+        }
+      },
+      "error": {
+        "nome_vuoto": "Enter a name for the pump.",
+        "nome_ripetuto": "A pump with this name already exists.",
+        "nessuna_fonte": "Pick at least one thermostat or the switch: without either, the pump state cannot be known."
+      },
+      "abort": {
+        "reconfigure_successful": "Zone pump updated."
+      }
+    }
+  },
+  "selector": {
+    "circuito": {
+      "options": {
+        "riscaldamento": "Heating",
+        "ricircolo": "Hot water recirculation"
+      }
+    }
+  },
   "entity": {
     "sensor": {
       "mappa": {
@@ -126,12 +185,17 @@
       "salto_termico": {
         "name": "Temperature difference"
       }
+    },
+    "binary_sensor": {
+      "in_funzione": {
+        "name": "Running"
+      }
     }
   },
   "issues": {
     "entita_sparite": {
       "title": "Values no longer published: {nome}",
-      "description": "These configured slots point to entities that no longer exist: **{voci}**.\n\nThis happens when the gateway stops publishing a value the system cannot feed - for example a cloud-connected heat pump, which provides no frequency, no flow, no COP and no switches.\n\nNothing was changed automatically. Open the integration options and remove the slots you no longer need, or point them at another entity."
+      "description": "These configured slots point to entities that no longer exist: **{voci}**.\n\nThis happens when the gateway stops publishing a value the system cannot feed - for example a cloud-connected heat pump, which provides no frequency, no flow, no COP and no switches.\n\nNothing was changed automatically. Open the integration options and remove the slots you no longer need, or point them at another entity. Slots starting with the name of a zone pump are fixed from «Edit» on that pump."
     }
   }
 }

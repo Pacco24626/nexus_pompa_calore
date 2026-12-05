@@ -68,6 +68,7 @@ class Event:
 
 class _Platform(str):
     SENSOR = "sensor"
+    BINARY_SENSOR = "binary_sensor"
 
 
 class _EntityCategory(str):
@@ -119,12 +120,50 @@ class OptionsFlow:
         return {"type": "create_entry", "data": data}
 
 
+class ConfigSubentry:
+    """Una sottovoce come la vede chi la legge: titolo, tipo, dati, id."""
+
+    def __init__(self, subentry_id: str, title: str, data: dict, subentry_type: str = "pompa_zona") -> None:
+        self.subentry_id = subentry_id
+        self.title = title
+        self.data = dict(data)
+        self.subentry_type = subentry_type
+        self.unique_id = None
+
+
+class ConfigSubentryFlow:
+    """Il flusso di una sottovoce: nuova (user) o da modificare (reconfigure)."""
+
+    def __init__(self, entry=None, subentry_id: str | None = None) -> None:
+        self._entry = entry
+        self._subentry_id = subentry_id
+
+    def _get_entry(self):
+        return self._entry
+
+    def _get_reconfigure_subentry(self):
+        return self._entry.subentries[self._subentry_id]
+
+    def async_show_form(self, step_id, data_schema=None, errors=None):
+        return {"type": "form", "step_id": step_id, "schema": data_schema, "errors": errors or {}}
+
+    def async_create_entry(self, title=None, data=None):
+        return {"type": "create_entry", "title": title, "data": data}
+
+    def async_update_and_abort(self, entry, subentry, *, title=None, data=None):
+        return {"type": "abort", "reason": "reconfigure_successful", "entry": entry,
+                "subentry": subentry, "title": title, "data": data}
+
+
 _modulo(
     "homeassistant.config_entries",
     ConfigEntry=object,
     ConfigFlow=ConfigFlow,
     ConfigFlowResult=dict,
     OptionsFlow=OptionsFlow,
+    ConfigSubentry=ConfigSubentry,
+    ConfigSubentryFlow=ConfigSubentryFlow,
+    SubentryFlowResult=dict,
 )
 
 
@@ -219,7 +258,23 @@ def async_track_state_change_event(hass, entity_ids, azione):
     return annulla
 
 
-_modulo("homeassistant.helpers.event", async_track_state_change_event=async_track_state_change_event)
+def async_call_later(hass, ritardo, azione):
+    """Un timer finto: lo si fa scattare a mano con hass.scatta_timer()."""
+    voce = [ritardo, azione]
+    hass.timer.append(voce)
+
+    def annulla():
+        if voce in hass.timer:
+            hass.timer.remove(voce)
+
+    return annulla
+
+
+_modulo(
+    "homeassistant.helpers.event",
+    async_track_state_change_event=async_track_state_change_event,
+    async_call_later=async_call_later,
+)
 
 
 class _Config(dict):
@@ -249,8 +304,15 @@ class _Modo:
     DROPDOWN = "dropdown"
 
 
+class TextSelector:
+    def __init__(self, config=None):
+        self.config = config
+
+
 _modulo(
     "homeassistant.helpers.selector",
+    TextSelector=TextSelector,
+    TextSelectorConfig=_Config,
     EntitySelector=EntitySelector,
     EntitySelectorConfig=_Config,
     NumberSelector=NumberSelector,
@@ -311,12 +373,26 @@ class _SensorStateClass:
     MEASUREMENT = "measurement"
 
 
+class BinarySensorEntity(SensorEntity):
+    pass
+
+
+class _BinarySensorDeviceClass:
+    RUNNING = "running"
+    PROBLEM = "problem"
+
+
 _modulo("homeassistant.components")
 _modulo(
     "homeassistant.components.sensor",
     SensorEntity=SensorEntity,
     SensorDeviceClass=_SensorDeviceClass,
     SensorStateClass=_SensorStateClass,
+)
+_modulo(
+    "homeassistant.components.binary_sensor",
+    BinarySensorEntity=BinarySensorEntity,
+    BinarySensorDeviceClass=_BinarySensorDeviceClass,
 )
 _modulo("homeassistant.components.frontend", add_extra_js_url=lambda hass, url: None)
 _modulo("homeassistant.components.http", StaticPathConfig=lambda *a, **k: None)
@@ -372,11 +448,20 @@ class Bus:
 class ConfigEntries:
     def __init__(self) -> None:
         self.aggiornamenti: list[tuple[object, dict]] = []
+        self.sottovoci_aggiornate: list[tuple[str, dict]] = []
 
     def async_update_entry(self, entry, options=None):
         if options is not None:
             entry.options = dict(options)
         self.aggiornamenti.append((entry, dict(options or {})))
+        return True
+
+    def async_update_subentry(self, entry, subentry, *, data=None, title=None):
+        if data is not None:
+            subentry.data = dict(data)
+        if title is not None:
+            subentry.title = title
+        self.sottovoci_aggiornate.append((subentry.subentry_id, dict(subentry.data)))
         return True
 
 
@@ -389,14 +474,24 @@ class Hass:
         self.bus = Bus()
         self.config_entries = ConfigEntries()
         self.data: dict = {}
+        self.timer: list = []
+
+    def scatta_timer(self) -> int:
+        """Fa scattare i timer in attesa, come se il tempo fosse passato."""
+        in_attesa, self.timer = list(self.timer), []
+        for _ritardo, azione in in_attesa:
+            azione(None)
+        return len(in_attesa)
 
 
 class Entry:
-    def __init__(self, data: dict, options: dict | None = None, title: str = "Impianto", entry_id: str = "voce1") -> None:
+    def __init__(self, data: dict, options: dict | None = None, title: str = "Impianto",
+                 entry_id: str = "voce1", subentries: dict | None = None) -> None:
         self.data = data
         self.options = options or {}
         self.title = title
         self.entry_id = entry_id
+        self.subentries = dict(subentries or {})
 
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "custom_components")))
