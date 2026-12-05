@@ -1,7 +1,10 @@
 """Pompe di zona: per ognuna un sensore «in funzione».
 
 Ogni pompa e' una sottovoce dell'integrazione e diventa un dispositivo col nome
-scelto da chi installa, appeso alla centrale termica. Il sensore dice se la
+scelto da chi installa, nella stessa voce della centrale termica. Niente
+`via_device`: da Home Assistant 2026.9 e' deprecato (avviso nel log a ogni
+avvio, smette di funzionare nella 2027.8) e il suo sostituto non c'e' nelle
+versioni piu' vecchie che l'integrazione supporta. Il sensore dice se la
 pompa gira: dal suo interruttore quando c'e', altrimenti stimato dai termostati
 del gruppo (e lo dichiara nell'attributo «fonte»).
 """
@@ -47,7 +50,6 @@ class PompaInFunzione(BinarySensorEntity):
             name=nome,
             manufacturer="Automatic Systems",
             model="Pompa di zona",
-            via_device=(DOMAIN, voce),
         )
 
     async def async_added_to_hass(self) -> None:

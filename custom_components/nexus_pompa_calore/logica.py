@@ -273,6 +273,27 @@ def pompa_da_modulo(dati: Mapping[str, Any]) -> dict[str, Any]:
     return {"nome": nome, "circuito": circuito, "interruttore": interruttore, "termostati": termostati}
 
 
+def nomi_pompe(titoli: Iterable[str | None]) -> list[str]:
+    """I nomi delle pompe come si mostrano: il titolo, o «Pompa N» se e' vuoto.
+
+    «Rinomina» nel menu della sottovoce non passa dal modulo e accetta anche un
+    nome vuoto. Il nome di riserva prende il primo numero, dalla posizione della
+    pompa in poi, che non sia gia' il nome di un'altra: niente doppioni.
+    """
+    puliti = [str(t or "").strip() for t in titoli]
+    usati = {nome.casefold() for nome in puliti if nome}
+    nomi: list[str] = []
+    for posizione, nome in enumerate(puliti, start=1):
+        if not nome:
+            numero_riserva = posizione
+            while f"pompa {numero_riserva}" in usati:
+                numero_riserva += 1
+            nome = f"Pompa {numero_riserva}"
+            usati.add(nome.casefold())
+        nomi.append(nome)
+    return nomi
+
+
 def errori_pompa(pompa: Mapping[str, Any], altri_nomi: Iterable[str] = ()) -> dict[str, str]:
     """Gli errori del modulo di una pompa (vuoto se va bene).
 

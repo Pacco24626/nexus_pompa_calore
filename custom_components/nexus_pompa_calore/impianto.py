@@ -36,6 +36,7 @@ from .logica import (
     avviso_maturo,
     chiama,
     id_unico_pompa,
+    nomi_pompe,
     rinomina,
     rinomina_pompa,
     salto_termico,
@@ -54,7 +55,12 @@ class Impianto:
         self.pompe_stato: dict[str, dict[str, Any]] = {}
         self._ascoltatori: list[Callable[[], None]] = []
         self._annulla: list[Callable[[], None]] = []
-        self._sparite: list[str] = []
+        # None, non []: il primo confronto non deve mai saltare. Dopo una ricarica
+        # (opzioni cambiate, pompa modificata o tolta) l'avviso aperto dall'istanza
+        # di prima va chiuso anche se adesso non manca niente.
+        self._sparite: list[str] | None = None
+        # I sensori «in funzione» come li conosce l'ultima Mappa scritta.
+        self._sensori_pompe: dict[str, str | None] = {}
         # Da quando, per pompa, un termostato chiama e il rele' resta spento; e il
         # timer che torna a guardare quando quel tempo diventa un avviso.
         self._incongruenze: dict[str, float] = {}
@@ -74,11 +80,15 @@ class Impianto:
     def pompe(self) -> list[tuple[str, str, dict[str, Any]]]:
         """Le pompe di zona: (sottovoce, nome, dati), nell'ordine in cui sono state aggiunte."""
         sottovoci = getattr(self.entry, "subentries", None) or {}
-        return [
+        pompe = [
             (chiave, voce.title, dict(voce.data))
             for chiave, voce in sottovoci.items()
             if voce.subentry_type == SOTTOVOCE_POMPA
         ]
+        # «Rinomina» nel menu della sottovoce accetta anche un nome vuoto: una
+        # pompa senza nome non si riconoscerebbe ne' nella card ne' fra i dispositivi.
+        nomi = nomi_pompe(nome for _chiave, nome, _dati in pompe)
+        return [(chiave, nome, dati) for (chiave, _titolo, dati), nome in zip(pompe, nomi)]
 
     @property
     def opzioni(self) -> dict[str, Any]:
@@ -108,6 +118,7 @@ class Impianto:
         if ids:
             self._annulla.append(async_track_state_change_event(self.hass, ids, self._al_cambio))
         self._annulla.append(self.hass.bus.async_listen(EVENT_ENTITY_REGISTRY_UPDATED, self._al_registro))
+        self._sensori_pompe = self._sensori_attuali()
         self._ricalcola()
         # Il ritiro puo' essere successo mentre Home Assistant era spento: qui
         # non c'e' nessun evento da aspettare, si guarda e basta.
@@ -207,6 +218,9 @@ class Impianto:
         return er.async_get(self.hass).async_get_entity_id(
             "binary_sensor", DOMAIN, id_unico_pompa(self.entry.entry_id, chiave)
         )
+
+    def _sensori_attuali(self) -> dict[str, str | None]:
+        return {chiave: self._entita_pompa(chiave) for chiave, _nome, _dati in self.pompe}
 
     def _pompa_per_card(self, chiave: str, nome: str, dati: dict[str, Any]) -> dict[str, Any]:
         stato = self.pompe_stato.get(chiave) or {}
@@ -309,6 +323,15 @@ class Impianto:
         """
         dati = evento.data
         azione = dati.get("action")
+        # Il sensore di una pompa nasce dopo la prima Mappa (la piattaforma sensor
+        # parte prima di binary_sensor) o cambia id: la card lo apre col clic,
+        # quindi la Mappa va riscritta anche se nessun valore e' cambiato.
+        if str(dati.get("entity_id") or "").startswith("binary_sensor.") and self.pompe:
+            attuali = self._sensori_attuali()
+            if attuali != self._sensori_pompe:
+                self._sensori_pompe = attuali
+                for ascoltatore in list(self._ascoltatori):
+                    ascoltatore()
         if azione in ("remove", "create") and dati.get("entity_id") in (
             set(self.entita.values()) | self._id_pompe()
         ):

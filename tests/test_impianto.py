@@ -293,8 +293,8 @@ async def pompe_di_zona():
         [sv for sv, _ in aggiunte] == ["sv_giorno", "sv_notte", "sv_garage"])
     sensore = aggiunte[0][1][0]
     b.v("id univoco legato alla sottovoce, non al nome", sensore.unique_id == "pdc1_sv_giorno_in_funzione")
-    b.v("un dispositivo per pompa, col nome scelto, appeso alla centrale",
-        sensore._attr_device_info["name"] == "Giorno" and sensore._attr_device_info["via_device"] == ("nexus_pompa_calore", "pdc1"))
+    b.v("un dispositivo per pompa, col nome scelto (senza via_device, deprecato da HA 2026.9)",
+        sensore._attr_device_info["name"] == "Giorno" and "via_device" not in sensore._attr_device_info)
     b.v("classe «in funzione»", sensore.device_class == "running")
     b.v("acceso quando la pompa gira, con la fonte negli attributi",
         sensore.is_on is True and sensore.extra_state_attributes["fonte"] == "stima")
@@ -326,6 +326,41 @@ async def pompe_di_zona():
 
     await impianto.async_stop()
     b.v("all'arresto non resta nessun timer", not hass.timer and not impianto._timer)
+
+    b.sezione("13. Dopo la revisione: ricarica, sensori che nascono, nomi vuoti")
+    b.v("l'avviso del Garage e' ancora aperto quando la voce si ricarica", bool(hass.avvisi.aperti))
+    hass.registro.aggiungi("climate.box", "vimar_byme_plus")
+    # Il rinomino della sezione 12 era solo l'evento: nel registro vero il
+    # termostato col nome nuovo c'e'.
+    hass.registro.aggiungi("climate.soggiorno", "vimar_byme_plus")
+    termostato(hass, "climate.box", "off", 12.0, 4)
+    entry.subentries["sv_garage"] = ConfigSubentry("sv_garage", "Garage", {"circuito": "riscaldamento", "termostati": ["climate.box"]})
+    nuovo = Impianto(hass, entry)
+    await nuovo.async_start()
+    b.v("la pompa corretta da «Modifica» ricarica la voce: l'istanza nuova chiude l'avviso rimasto",
+        not hass.avvisi.aperti and ("nexus_pompa_calore", "entita_sparite_pdc1") in hass.avvisi.chiusi)
+
+    scritture = []
+    nuovo.async_add_listener(lambda: scritture.append(1))
+    hass.registro.aggiungi("binary_sensor.notte_in_funzione", "nexus_pompa_calore", "pdc1_sv_notte_in_funzione")
+    hass.bus.spara(finto_ha.EVENT_ENTITY_REGISTRY_UPDATED, {"action": "create", "entity_id": "binary_sensor.notte_in_funzione"})
+    b.v("il sensore di una pompa nasce dopo la Mappa: la Mappa si riscrive (il clic deve aprirlo)",
+        len(scritture) == 1 and nuovo.attributi["pompe"][1]["entita"] == "binary_sensor.notte_in_funzione")
+    hass.registro.aggiungi("binary_sensor.qualcos_altro", "altro")
+    hass.bus.spara(finto_ha.EVENT_ENTITY_REGISTRY_UPDATED, {"action": "create", "entity_id": "binary_sensor.qualcos_altro"})
+    b.v("un binary_sensor che non e' di una pompa non riscrive niente", len(scritture) == 1)
+    voce = hass.registro.entities.pop("binary_sensor.notte_in_funzione")
+    voce.entity_id = "binary_sensor.pompa_notte"
+    hass.registro.entities[voce.entity_id] = voce
+    hass.bus.spara(finto_ha.EVENT_ENTITY_REGISTRY_UPDATED,
+                   {"action": "update", "entity_id": "binary_sensor.pompa_notte", "old_entity_id": "binary_sensor.notte_in_funzione", "changes": {}})
+    b.v("e se gli si cambia l'id la Mappa porta quello nuovo",
+        len(scritture) == 2 and nuovo.attributi["pompe"][1]["entita"] == "binary_sensor.pompa_notte")
+
+    entry.subentries["sv_vuota"] = ConfigSubentry("sv_vuota", "  ", {"circuito": "riscaldamento", "termostati": ["climate.box"]})
+    nomi = [nome for _, nome, _ in nuovo.pompe]
+    b.v("una pompa rinominata col nome vuoto prende un nome di riserva", nomi[-1] == f"Pompa {len(nomi)}")
+    await nuovo.async_stop()
 
 
 asyncio.run(main())

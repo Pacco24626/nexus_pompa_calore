@@ -513,9 +513,13 @@ const VERDE = "#2E9E6B";
 const AMBRA = "#E07A2F";
 const RITORNO_ZONA = "#3C84C6";
 
+// Una colonna non scende sotto questa larghezza: il riquadro (12 px in meno)
+// deve tenere accanto alla temperatura un nome di stanza vero, «Cameretta 1».
+const COLONNA_MINIMA = 180;
+
 /** Quante colonne di pompe, dalla larghezza vera in pixel. */
 export function colonneZone(larghezza, quante) {
-  const massimo = larghezza < 340 ? 1 : larghezza < 480 ? 2 : larghezza < 700 ? 3 : 4;
+  const massimo = Math.min(4, Math.floor((larghezza - 12) / COLONNA_MINIMA));
   return Math.max(1, Math.min(quante, massimo));
 }
 
@@ -539,9 +543,75 @@ export function tessereZone(pompe) {
     .map((p) => ({ testo: `${p.nome}: un termostato chiama ma la pompa è ferma`, classe: "avviso allarme" }));
 }
 
+// Si conta per caratteri interi (Array.from), non per unita' UTF-16: un'emoji
+// nel nome di un termostato non va spezzata a meta'.
+function caratteri(testo) {
+  return Array.from(String(testo === null || testo === undefined ? "" : testo));
+}
+
 function accorcia(testo, massimo) {
-  const t = String(testo === null || testo === undefined ? "" : testo);
-  return t.length > massimo ? `${t.slice(0, Math.max(1, massimo - 1))}…` : t;
+  const c = caratteri(testo);
+  return c.length > massimo ? `${c.slice(0, Math.max(1, massimo - 1)).join("")}…` : c.join("");
+}
+
+/** Accorcia tenendo testa e coda: «Came…a 1». */
+function accorciaInMezzo(testo, massimo) {
+  const c = caratteri(testo);
+  if (c.length <= massimo) return c.join("");
+  const coda = Math.max(1, Math.floor((massimo - 1) / 2));
+  const testa = Math.max(1, massimo - 1 - coda);
+  return `${c.slice(0, testa).join("")}…${c.slice(c.length - coda).join("")}`;
+}
+
+/** Una finestra di `massimo` caratteri attorno alla posizione `centro`, coi puntini dove si taglia. */
+function finestra(testo, centro, massimo) {
+  const c = caratteri(testo);
+  if (c.length <= massimo) return c.join("");
+  // Poco contesto prima del punto in cui cambiano, il resto per la parte che distingue.
+  const inizio = Math.max(0, Math.min(centro - Math.min(2, Math.floor(massimo / 4)), c.length - massimo + 1));
+  const prima = inizio > 0 ? 1 : 0;
+  let fine = inizio + massimo - prima;
+  if (fine < c.length) fine -= 1;
+  return `${prima ? "…" : ""}${c.slice(inizio, fine).join("")}${fine < c.length ? "…" : ""}`;
+}
+
+/** Dove un nome comincia a differire dagli altri del gruppo. */
+function primaDifferenza(nome, altri) {
+  const c = caratteri(nome);
+  let massima = 0;
+  altri.forEach((altro) => {
+    const a = caratteri(altro);
+    let k = 0;
+    while (k < c.length && k < a.length && c[k] === a[k]) k += 1;
+    massima = Math.max(massima, k);
+  });
+  return massima;
+}
+
+/**
+ * I nomi dei termostati di un riquadro, accorciati senza diventare uguali.
+ * Accorciare la coda va bene finche' i nomi restano distinti; quando due
+ * diventano identici («Cameretta 1» e «Cameretta 2» -> «Cameret…») si tiene
+ * testa e coda («Came…a 1»); se neanche cosi' si distinguono («Cameretta Luca
+ * Termostato» e «Cameretta Anna Termostato») si mostra il punto dove cambiano.
+ * Due nomi interi uguali restano uguali: li' non c'e' niente da distinguere.
+ */
+export function nomiDistinti(nomi, massimo) {
+  const interi = nomi.map((n) => caratteri(n).join(""));
+  const doppioni = (elenco) => {
+    const quanti = new Map();
+    elenco.forEach((c) => quanti.set(c, (quanti.get(c) || 0) + 1));
+    return (c) => quanti.get(c) > 1;
+  };
+  let corti = interi.map((n) => accorcia(n, massimo));
+  let ripetuto = doppioni(corti);
+  corti = corti.map((c, i) => (ripetuto(c) && interi[i] !== c ? accorciaInMezzo(interi[i], massimo) : c));
+  ripetuto = doppioni(corti);
+  return corti.map((c, i) => {
+    if (!ripetuto(c) || interi[i] === c) return c;
+    const gruppo = interi.filter((n, k) => k !== i && corti[k] === c && n !== interi[i]);
+    return gruppo.length ? finestra(interi[i], primaDifferenza(interi[i], gruppo), massimo) : c;
+  });
 }
 
 function statoPompa(pompa) {
@@ -621,15 +691,17 @@ export function svgZone(pompe, termostato, larghezza) {
         svg += `<text x="${px + 12}" y="${alto + 44}" class="st" fill="${stato.colore}">${stato.testo}</text>`;
         svg += `<text x="${px + 12}" y="${alto + 62}" class="src">${testoSicuro(fontePompa(pompa))}</text></g>`;
         const budget = Math.max(6, Math.floor((pw - 88) / 6.8));
+        const infoTermostati = (pompa.termostati || []).map((id) => (termostato && termostato(id)) || { nome: id, valore: "", spento: false });
+        const nomiCorti = nomiDistinti(infoTermostati.map((info) => info.nome), budget);
         (pompa.termostati || []).forEach((id, j) => {
-          const info = (termostato && termostato(id)) || { nome: id, valore: "", spento: false };
+          const info = infoTermostati[j];
           const ch = (pompa.chiamano || []).includes(id);
           const ty = alto + 86 + j * 24;
           svg += `<g class="apri" data-apri="${testoSicuro(id)}" opacity="${info.spento ? 0.5 : 1}"><title>${testoSicuro(info.nome)}</title>
             <rect x="${px + 4}" y="${ty - 15}" width="${pw - 8}" height="22" rx="6" fill="transparent"/>
             <circle class="${ch ? "chiama" : ""}" cx="${px + 18}" cy="${ty - 4}" r="5" fill="${ch ? AMBRA : "none"}" stroke="${ch ? AMBRA : "var(--ns-linea)"}" stroke-width="1.8"${info.spento ? ' stroke-dasharray="2 2"' : ""}/>
-            <text x="${px + 30}" y="${ty}" class="chn">${testoSicuro(accorcia(info.nome, budget))}</text>
-            <text x="${px + pw - 12}" y="${ty}" class="cht" text-anchor="end">${testoSicuro(info.valore || "")}</text></g>`;
+            <text x="${px + 30}" y="${ty}" class="chn">${testoSicuro(nomiCorti[j])}</text>
+            <text x="${px + pw - 12}" y="${ty}" class="cht" text-anchor="end" data-t="${testoSicuro(id)}">${testoSicuro(info.valore || "")}</text></g>`;
         });
       });
       y = alto + altezzaRiquadro + 18;
@@ -685,7 +757,21 @@ class NexusPompaCaloreCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 12;
+    // La masonry di Home Assistant mette le card nelle colonne contando queste
+    // unita' (50 px l'una), e le chiede una volta sola: con le pompe la card
+    // cresce, e una stima e' meglio di un numero fisso.
+    let fascia = this._altezzaZone || 0;
+    if (!fascia && this._hass && this._config) {
+      try {
+        const mappa = this._mappa();
+        const disegno = mappa && Array.isArray(mappa.pompe)
+          ? svgZone(mappa.pompe, (id) => this._termostato(id), 470) : null;
+        fascia = disegno ? disegno.altezza : 0;
+      } catch (_errore) {
+        fascia = 0;
+      }
+    }
+    return 12 + Math.ceil(fascia / 50);
   }
 
   getGridOptions() {
@@ -835,6 +921,7 @@ class NexusPompaCaloreCard extends HTMLElement {
         this._zone.hidden = true;
         this._zone.innerHTML = "";
         this._firmaZone = "";
+        this._altezzaZone = 0;
       }
       return;
     }
@@ -845,11 +932,24 @@ class NexusPompaCaloreCard extends HTMLElement {
     if (!larghezza) return; // non ancora a video: ci pensa l'osservatore
     const termostati = {};
     pompe.forEach((p) => (p.termostati || []).forEach((id) => { termostati[id] = this._termostato(id); }));
-    const firma = JSON.stringify([Math.round(larghezza), pompe, termostati]);
-    if (firma === this._firmaZone) return;
-    this._firmaZone = firma;
-    const disegno = svgZone(pompe, (id) => termostati[id], larghezza);
-    this._zone.innerHTML = disegno ? disegno.svg : "";
+    // Nella firma tutto cio' che cambia il disegno, ma non le temperature: quelle
+    // cambiano di continuo e si riscrivono sul posto, come i valori della scena.
+    // Ridisegnare a ogni decimo farebbe ripartire giranti, flussi e pallini.
+    const forma = {};
+    Object.entries(termostati).forEach(([id, info]) => { forma[id] = { nome: info.nome, spento: info.spento }; });
+    const firma = JSON.stringify([Math.round(larghezza), pompe, forma]);
+    if (firma !== this._firmaZone) {
+      this._firmaZone = firma;
+      const disegno = svgZone(pompe, (id) => termostati[id], larghezza);
+      this._zone.innerHTML = disegno ? disegno.svg : "";
+      this._altezzaZone = disegno ? disegno.altezza : 0;
+      return;
+    }
+    this._zone.querySelectorAll("text[data-t]").forEach((nodo) => {
+      const info = termostati[nodo.dataset.t];
+      const testo = info ? info.valore || "" : "";
+      if (nodo.textContent !== testo) nodo.textContent = testo;
+    });
   }
 
   /** Quante unita' del disegno stanno in un pixel: 0 se la card non e' ancora a video. */

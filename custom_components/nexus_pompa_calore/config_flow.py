@@ -50,6 +50,7 @@ from .logica import (
     entita_da_modulo,
     errori_entita,
     errori_pompa,
+    nomi_pompe,
     pompa_da_modulo,
     proposte,
 )
@@ -165,12 +166,14 @@ class PompaZonaFlow(ConfigSubentryFlow):
         return self._modulo("reconfigure", user_input, self._get_reconfigure_subentry())
 
     def _altri_nomi(self, escluso: str | None) -> list[str]:
-        voce = self._get_entry()
-        return [
-            sottovoce.title
-            for chiave, sottovoce in voce.subentries.items()
-            if sottovoce.subentry_type == SOTTOVOCE_POMPA and chiave != escluso
+        """I nomi delle altre pompe come li vede l'utente (anche quelli di riserva)."""
+        pompe = [
+            (chiave, sottovoce.title)
+            for chiave, sottovoce in self._get_entry().subentries.items()
+            if sottovoce.subentry_type == SOTTOVOCE_POMPA
         ]
+        nomi = nomi_pompe(titolo for _chiave, titolo in pompe)
+        return [nome for (chiave, _titolo), nome in zip(pompe, nomi) if chiave != escluso]
 
     def _modulo(
         self, passo: str, user_input: dict[str, Any] | None, esistente: ConfigSubentry | None
@@ -178,7 +181,13 @@ class PompaZonaFlow(ConfigSubentryFlow):
         errori: dict[str, str] = {}
         if user_input is not None:
             pompa = pompa_da_modulo(user_input)
-            errori = errori_pompa(pompa, self._altri_nomi(esistente.subentry_id if esistente else None))
+            altri = self._altri_nomi(esistente.subentry_id if esistente else None)
+            if esistente is not None and pompa[CONF_NOME].casefold() == esistente.title.strip().casefold():
+                # Tenersi il proprio nome e' sempre lecito. Il doppione puo' nascere
+                # solo da «Rinomina» nel menu della sottovoce, che non passa di qui:
+                # senza questa eccezione nessuna delle due si potrebbe piu' modificare.
+                altri = []
+            errori = errori_pompa(pompa, altri)
             if not errori:
                 if esistente is None:
                     return self.async_create_entry(title=pompa[CONF_NOME], data=dati_pompa(pompa))

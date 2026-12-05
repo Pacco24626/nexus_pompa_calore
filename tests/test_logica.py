@@ -9,6 +9,7 @@ import finto_ha  # noqa: F401  (prepara i moduli e il percorso)
 from finto_ha import Banco
 
 from nexus_pompa_calore.logica import (
+    nomi_pompe,
     CIRCUITI,
     OBBLIGATORI,
     SLOT,
@@ -188,5 +189,12 @@ b.v("un termostato rinominato si segue, al suo posto", rinomina_pompa(dati, "cli
 b.v("l'interruttore rinominato si segue", rinomina_pompa(dati, "switch.p", "switch.q")["interruttore"] == "switch.q")
 b.v("un id che non c'entra: None", rinomina_pompa(dati, "climate.z", "climate.y") is None)
 b.v("i dati originali non si toccano", dati["termostati"] == ["climate.a", "climate.b"])
+
+b.sezione("11. Nomi mostrati (titolo vuoto da «Rinomina»)")
+b.v("i titoli si mostrano ripuliti", nomi_pompe([" Giorno ", "Notte"]) == ["Giorno", "Notte"])
+b.v("titolo vuoto: «Pompa N» dalla sua posizione", nomi_pompe(["Giorno", "  ", None]) == ["Giorno", "Pompa 2", "Pompa 3"])
+b.v("il nome di riserva non prende il nome vero di un'altra", nomi_pompe(["", "pompa 1"]) == ["Pompa 2", "pompa 1"])
+b.v("ne' quello di riserva di un'altra", nomi_pompe(["", "", "Pompa 2"]) == ["Pompa 1", "Pompa 3", "Pompa 2"])
+b.v("nessuna pompa: nessun nome", nomi_pompe([]) == [])
 
 b.fine()

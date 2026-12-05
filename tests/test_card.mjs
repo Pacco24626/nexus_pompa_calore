@@ -195,6 +195,82 @@ console.log("\n6. Pompe di zona");
   v("termostato spento: sbiadito", termo._termostato("climate.studio").spento === true);
   v("termostato non disponibile: «n.d.»", termo._termostato("climate.rotto").valore === "n.d.");
   v("termostato sparito: «assente» col suo id", termo._termostato("climate.via").valore === "assente" && termo._termostato("climate.via").nome === "climate.via");
+
+  // --- Dopo la revisione del 05/12 ---
+  const { nomiDistinti } = carta;
+  v("colonne dalla larghezza minima del riquadro: plancia a sezioni su PC (482 px) -> 2, non 3",
+    colonneZone(482, 6) === 2 && colonneZone(534, 6) === 2 && colonneZone(560, 6) === 3);
+  v("telefono stretto (356 px) -> 1 colonna, telefono comune (372 px) -> 2", colonneZone(356, 6) === 1 && colonneZone(372, 6) === 2);
+  const corti = nomiDistinti(["Cameretta 1", "Cameretta 2", "Camera Matrimoniale", "Studio"], 8);
+  v("nomi accorciati che diventerebbero uguali tengono la coda che li distingue",
+    corti[0] !== corti[1] && corti[0].endsWith("1") && corti[1].endsWith("2") && corti.every((c) => c.length <= 8));
+  v("...e gli altri restano accorciati in coda, o interi se ci stanno", corti[2] === "Camera …" && corti[3] === "Studio");
+  const composti = nomiDistinti(["Cameretta Luca Termostato", "Cameretta Anna Termostato"], 8);
+  v("stessa testa e stessa coda: si mostra il punto dove cambiano («…a Luca…»)",
+    composti[0] !== composti[1] && composti[0].includes("Luca") && composti[1].includes("Anna") && composti.every((c) => Array.from(c).length <= 8));
+  const FUOCO = String.fromCodePoint(0x1F525);
+  const emoji = nomiDistinti([`${FUOCO} Salotto grande`, `${FUOCO} Salotto piccolo`, `Salotto ${FUOCO.repeat(7)}`], 8);
+  const surrogatoSolo = (c) => Array.from(c).some((x) => x.length === 1 && x.charCodeAt(0) >= 0xD800 && x.charCodeAt(0) <= 0xDFFF);
+  v("un'emoji non si spezza a meta' (niente surrogati solitari)",
+    emoji.every((c) => !surrogatoSolo(c) && Array.from(c).length <= 8) && new Set(emoji).size === 3);
+  v("due nomi interi uguali restano uguali (non c'e' niente da distinguere)", new Set(nomiDistinti(["Bagno", "Bagno"], 8)).size === 1);
+  const SANDRI = {
+    "climate.camera_matrimoniale": { nome: "Camera Matrimoniale", valore: "14,2°", spento: true },
+    "climate.cameretta_1": { nome: "Cameretta 1", valore: "18,1°", spento: false },
+    "climate.cameretta_2": { nome: "Cameretta 2", valore: "13,9°", spento: true },
+    "climate.bagno_primo_piano": { nome: "Bagno Primo Piano", valore: "14,2°", spento: true },
+  };
+  const notteSandri = [{ ...POMPE[1], termostati: Object.keys(SANDRI), chiamano: ["climate.cameretta_1"] },
+    { ...POMPE[0], id: "g" }, { ...POMPE[0], id: "h", nome: "Garage" }];
+  for (const W of [340, 360, 372, 400, 482, 500, 536, 700, 900]) {
+    const svg = svgZone(notteSandri, (id) => SANDRI[id] || NOMI[id], W).svg;
+    const righe = [...svg.matchAll(/class="chn">([^<]*)</g)].map((m) => m[1]).slice(0, 4);
+    if (new Set(righe).size !== 4) v(`a ${W} px le stanze della Notte restano distinte (${righe.join(" | ")})`, false);
+  }
+  v("le stanze di Sandri restano distinte a ogni larghezza provata (340-900 px)", true);
+
+  // La fascia si ridisegna solo quando cambia la forma; le temperature si
+  // riscrivono sul posto. Un finto contenitore conta le riscritture.
+  const zona = {
+    hidden: true, clientWidth: 482, scritture: 0, nodi: [], _h: "",
+    set innerHTML(h) { this._h = h; this.scritture += 1; this.nodi = [...h.matchAll(/data-t="([^"]*)">([^<]*)</g)].map((m) => ({ dataset: { t: m[1] }, textContent: m[2] })); },
+    get innerHTML() { return this._h; },
+    querySelectorAll(selettore) { return selettore === "text[data-t]" ? this.nodi : []; },
+  };
+  const statiTermo = (t) => ({
+    "climate.salotto": { state: "heat", attributes: { friendly_name: "Salotto", current_temperature: t } },
+    "climate.studio": { state: "off", attributes: { friendly_name: "Studio", current_temperature: 14.6 } },
+  });
+  const fascia = Object.create(Card.prototype);
+  let mappaPompe = [POMPE[0]];
+  fascia._zone = zona;
+  fascia._mappa = () => ({ pompe: mappaPompe });
+  fascia._hass = { locale: { language: "it" }, states: statiTermo(17.5) };
+  fascia._disegnaZone();
+  const salotto = () => zona.nodi.find((n) => n.dataset.t === "climate.salotto");
+  v("primo disegno: una scrittura, la temperatura al suo posto", zona.scritture === 1 && !zona.hidden && salotto().textContent === "17,5°");
+  fascia._hass = { locale: { language: "it" }, states: statiTermo(17.6) };
+  fascia._disegnaZone();
+  v("cambia solo la temperatura: niente ridisegno, il testo si aggiorna sul posto", zona.scritture === 1 && salotto().textContent === "17,6°");
+  fascia._hass = { locale: { language: "it" }, states: statiTermo(17.6) };
+  fascia._disegnaZone();
+  v("hass nuovo ma niente di cambiato: niente ridisegno", zona.scritture === 1);
+  mappaPompe = [{ ...POMPE[0], in_funzione: false, chiamano: [] }];
+  fascia._disegnaZone();
+  v("cambia lo stato della pompa: si ridisegna", zona.scritture === 2 && salotto().textContent === "17,6°");
+
+  v("altezza dichiarata: con la fascia disegnata la card conta anche quella",
+    fascia.getCardSize() === 12 + Math.ceil(fascia._altezzaZone / 50) && fascia.getCardSize() > 12);
+  const stimata = Object.create(Card.prototype);
+  stimata._hass = fascia._hass;
+  stimata._config = {};
+  stimata._mappa = () => ({ pompe: POMPE });
+  v("prima del disegno l'altezza si stima dalle pompe", stimata.getCardSize() > 12);
+  const senza = Object.create(Card.prototype);
+  senza._hass = fascia._hass;
+  senza._config = {};
+  senza._mappa = () => ({});
+  v("senza pompe l'altezza resta quella di prima (12)", senza.getCardSize() === 12);
 }
 
 const totale = passate + fallite.length;

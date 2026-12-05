@@ -55,7 +55,7 @@ Calore → Aggiungi pompa di zona**; ognuna poi si modifica o si toglie per cont
 
 | Campo | Cosa serve |
 |---|---|
-| **Nome** | libero; diventa il nome del dispositivo. Due pompe non possono chiamarsi uguale. |
+| **Nome** | libero; diventa il nome del dispositivo. Il modulo non accetta il nome di un'altra pompa. |
 | **Circuito** | *Riscaldamento* per le zone, *Ricircolo ACS* per la pompa dell'acqua calda sanitaria. |
 | **Termostati** | uno o più termostati serviti da quella pompa, liberamente: lo stesso termostato può stare anche in più pompe. |
 | **Interruttore** | facoltativo: il relè, la presa o l'ingresso che dice se la pompa gira (`switch`, `light`, `input_boolean`, `binary_sensor`). |
@@ -75,7 +75,10 @@ termostati chiamano e se l'avviso è acceso.
 Nella card le pompe compaiono in una fascia **sotto il disegno della centrale**, raggruppate
 per circuito: il collettore di mandata e ritorno, per ogni pompa il circolatore (gira quando
 la pompa è in funzione) e il riquadro della zona coi suoi termostati e le temperature. Le
-colonne si adattano alla larghezza: una sul telefono, fino a quattro sullo schermo grande.
+colonne si adattano alla larghezza senza stringere i riquadri sotto i nomi delle stanze: una
+o due sul telefono, fino a quattro sullo schermo grande. Se due nomi accorciati diventerebbero
+uguali («Cameretta 1» e «Cameretta 2») si tiene la parte che li distingue; il nome intero
+compare passandoci sopra e nella finestra del termostato.
 Un tocco su una zona apre il sensore della pompa, un tocco su un termostato apre il termostato.
 Senza pompe la card resta com'era.
 
