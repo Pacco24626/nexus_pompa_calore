@@ -32,10 +32,10 @@ from nexus_pompa_calore.logica import (
 
 b = Banco("LOGICA")
 
-# Le entita' vere dell'impianto del 16/09, piu' qualche intruso plausibile.
+# Le entita' come le pubblica oggi il gateway Nexus-T, piu' qualche intruso plausibile.
 IMPIANTO = [
     "binary_sensor.centrale_tecnoalarm_guasto_pdc",
-    "binary_sensor.pompa_di_calore_pdc_compressore_attivo",
+    "binary_sensor.pompa_di_calore_pdc_compressore_in_marcia",
     "binary_sensor.pompa_di_calore_pdc_sbrinamento_attivo",
     "sensor.pompa_di_calore_pdc_cop_riscaldamento",
     "sensor.pompa_di_calore_pdc_cop_sanitario",
@@ -45,7 +45,7 @@ IMPIANTO = [
     "sensor.pompa_di_calore_pdc_temp_esterna",
     "sensor.pompa_di_calore_pdc_temp_mandata",
     "sensor.pompa_di_calore_pdc_temp_ritorno",
-    "switch.pompa_di_calore_boost_acs",
+    "switch.pompa_di_calore_pdc_forzatura_acs_boost",
     "switch.pompa_di_calore_pdc_modalita_vacanza_2",
     "light.salotto",
     "sensor.giardino_portata_irrigazione",
@@ -60,7 +60,7 @@ b.v("con due macchine la mandata e' la prima in ordine alfabetico: e' solo una p
     p["mandata"] == "sensor.caldaia_vecchia_temp_mandata")
 p_vera = proposte([e for e in IMPIANTO if "caldaia" not in e])
 b.v("senza caldaia: tutte le tredici voci trovate", len(p_vera) == 13)
-b.v("il compressore e' il binario giusto", p_vera["compressore"] == "binary_sensor.pompa_di_calore_pdc_compressore_attivo")
+b.v("il compressore e' il binario giusto", p_vera["compressore"] == "binary_sensor.pompa_di_calore_pdc_compressore_in_marcia")
 b.v("il guasto viene dalla centrale d'allarme", p_vera["guasto"] == "binary_sensor.centrale_tecnoalarm_guasto_pdc")
 b.v("la portata e' quella della pompa di calore anche se l'irrigazione viene prima in ordine alfabetico",
     p_vera["portata"] == "sensor.pompa_di_calore_pdc_portata_acqua")
@@ -71,6 +71,13 @@ b.v("un'entita' esclusa non viene proposta",
     "mandata" not in proposte(["sensor.x_temp_mandata"], escludi=["sensor.x_temp_mandata"]))
 b.v("il dominio conta: uno switch non e' una temperatura", "mandata" not in proposte(["switch.pompa_temp_mandata"]))
 b.v("nessuna entita', nessuna proposta", proposte([]) == {})
+b.v("il boost col nome del gateway («forzatura_acs_boost») viene proposto",
+    p_vera["boost"] == "switch.pompa_di_calore_pdc_forzatura_acs_boost")
+b.v("i nomi vecchi restano riconosciuti: «compressore_attivo» e «boost_acs»",
+    proposte(["binary_sensor.pdc_compressore_attivo", "switch.pdc_boost_acs"])
+    == {"compressore": "binary_sensor.pdc_compressore_attivo", "boost": "switch.pdc_boost_acs"})
+b.v("un'altra entita' che finisce in «_in_marcia» non e' il compressore",
+    "compressore" not in proposte(["binary_sensor.pompa_ricircolo_in_marcia"]))
 b.v("la proposta non cambia con l'ordine di arrivo", proposte(IMPIANTO) == proposte(list(reversed(IMPIANTO))))
 
 b.sezione("2. Modulo")

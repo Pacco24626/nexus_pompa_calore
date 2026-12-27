@@ -14,7 +14,7 @@
  * Le funzioni di calcolo sono esportate e si provano a tavolino: tests/test_card.mjs
  */
 
-const VERSIONE_CARD = "1.2.0";
+const VERSIONE_CARD = "1.2.1";
 const DOMINIO = "nexus_pompa_calore";
 const RUOLO_MAPPA = "mappa_pompa_calore";
 const NOME_INTEGRAZIONE = "Nexus Pompa di Calore";
@@ -491,7 +491,11 @@ function aggiornaScena(ctx) {
   if (ctx.acceso("guasto")) ctx.tessera("Guasto della pompa di calore", "avviso allarme");
   if (ctx.acceso("boost")) ctx.tessera("Boost ACS", "caldo");
   if (ctx.acceso("vacanza")) ctx.tessera("Modalita' vacanza");
-  if (salto !== null) {
+  // Solo con l'acqua che scorre, come il flusso disegnato: ad acqua ferma il
+  // numero confronta due tubi immobili che si raffreddano ognuno a modo suo
+  // (fino a -9,5 gradi a macchina spenta, o +7 in arancione con tutto fermo),
+  // e la tessera contraddiceva la scena. Il sensore resta com'e'.
+  if (salto !== null && durata) {
     ctx.tessera(`Salto termico ${ctx.numeroTesto(salto, 1)} \u00B0C`, salto > 0.3 ? "caldo" : "");
   }
   if (!ctx.entita.portata && compressoreAcceso) {
@@ -1141,4 +1145,4 @@ try {
   console.error(`${NOME_INTEGRAZIONE}: registrazione della card non riuscita`, errore);
 }
 
-export { NexusPompaCaloreCard, NexusPompaCaloreCardEditor, VERSIONE_CARD, RUOLO_MAPPA, muovi, scriviValore };
+export { NexusPompaCaloreCard, NexusPompaCaloreCardEditor, VERSIONE_CARD, RUOLO_MAPPA, muovi, scriviValore, aggiornaScena };

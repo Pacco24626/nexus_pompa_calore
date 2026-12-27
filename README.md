@@ -16,7 +16,7 @@ Un dispositivo col nome che scegli (predefinito «Centrale Termica») e tre sens
 | Sensore | Cosa dice |
 |---|---|
 | **Stato** | `guasto`, `sbrinamento`, `in_marcia` o `fermo`. Guasto e sbrinamento hanno la precedenza; poi decide il compressore, se manca la frequenza, se manca la portata. Se nessuna fonte si legge lo stato è sconosciuto, non «fermo». |
-| **Salto termico** | mandata meno ritorno, al decimo. Negativo quando il ritorno è più caldo (sbrinamento). Da Home Assistant 2025.12 usa la classe «differenza di temperatura», che non si converte in Fahrenheit sbagliando lo zero. |
+| **Salto termico** | mandata meno ritorno, al decimo. Ha senso con l'acqua che scorre: ad acqua ferma confronta due tubi immobili che si raffreddano ognuno a modo suo, e il numero (spesso negativo) non dice niente della macchina. Il sensore lo riporta comunque, la card no. Da Home Assistant 2025.12 usa la classe «differenza di temperatura», che non si converte in Fahrenheit sbagliando lo zero. |
 | **Mappa impianto** | diagnostico: le entità collegate, le opzioni e i valori calcolati. È il sensore da indicare nella card. |
 
 Per ogni [pompa di zona](#pompe-di-zona) aggiunta nasce in più un dispositivo col suo nome e un
@@ -31,7 +31,9 @@ Unità esterna, riscaldamento e accumulo ACS, con le tubazioni di mandata e rito
   secondo e quattro);
 - il bollitore cambia colore con la **temperatura dell'accumulo**;
 - il pavimento radiante pulsa quando c'è flusso e il salto termico è positivo;
-- sotto il disegno, le tessere: sbrinamento, guasto, boost ACS, vacanza, salto termico.
+- sotto il disegno, le tessere: sbrinamento, guasto, boost ACS, vacanza, e il salto termico
+  solo quando l'acqua scorre (come il flusso disegnato: la portata se c'è, altrimenti il
+  compressore).
 
 Segue il tema chiaro o scuro, ingrandisce i numeri quando la card è stretta (telefono) e li
 rimpicciolisce se non ci stanno. Un tocco su un riquadro apre l'entità. I riquadri delle

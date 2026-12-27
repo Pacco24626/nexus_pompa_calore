@@ -17,9 +17,9 @@ export const ENTITA = {
   frequenza: `${PDC}frequenza_compressore`,
   cop_riscaldamento: `${PDC}cop_riscaldamento`,
   cop_sanitario: `${PDC}cop_sanitario`,
-  compressore: "binary_sensor.pompa_di_calore_pdc_compressore_attivo",
+  compressore: "binary_sensor.pompa_di_calore_pdc_compressore_in_marcia",
   sbrinamento: "binary_sensor.pompa_di_calore_pdc_sbrinamento_attivo",
-  boost: "switch.pompa_di_calore_boost_acs",
+  boost: "switch.pompa_di_calore_pdc_forzatura_acs_boost",
   vacanza: "switch.pompa_di_calore_pdc_modalita_vacanza_2",
   guasto: "binary_sensor.centrale_tecnoalarm_guasto_pdc",
 };

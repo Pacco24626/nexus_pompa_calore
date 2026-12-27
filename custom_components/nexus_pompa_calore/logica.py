@@ -31,13 +31,15 @@ SLOT: tuple[Slot, ...] = (
     Slot("ritorno", ("sensor",), r"temp(eratura)?_ritorno$", True, "temperature"),
     Slot("esterna", ("sensor",), r"temp(eratura)?_esterna$", False, "temperature"),
     Slot("accumulo", ("sensor",), r"temp(eratura)?_accumulo", False, "temperature"),
-    Slot("compressore", ("binary_sensor",), r"compressore_attivo$", False, "funzionamento"),
+    # Il gateway Nexus-T pubblica «compressore_in_marcia» e «forzatura_acs_boost»:
+    # con i soli nomi vecchi la proposta non li trovava e si sceglievano a mano.
+    Slot("compressore", ("binary_sensor",), r"compressore_(attivo|in_marcia)$", False, "funzionamento"),
     Slot("frequenza", ("sensor",), r"frequenza_compressore$", False, "funzionamento"),
     Slot("portata", ("sensor",), r"portata", False, "funzionamento"),
     Slot("sbrinamento", ("binary_sensor",), r"sbrinamento", False, "funzionamento"),
     Slot("cop_riscaldamento", ("sensor",), r"cop_riscaldamento$", False, "altro"),
     Slot("cop_sanitario", ("sensor",), r"cop_sanitario$", False, "altro"),
-    Slot("boost", ("switch", "input_boolean", "binary_sensor"), r"boost_acs$", False, "altro"),
+    Slot("boost", ("switch", "input_boolean", "binary_sensor"), r"(boost_acs|acs_boost)$", False, "altro"),
     Slot("vacanza", ("switch", "input_boolean", "binary_sensor"), r"vacanza", False, "altro"),
     Slot("guasto", ("binary_sensor",), r"guasto_pdc$", False, "altro"),
 )

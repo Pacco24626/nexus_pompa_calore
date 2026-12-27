@@ -21,7 +21,7 @@ ENTITA = {
     "mandata": f"{PDC}temp_mandata",
     "ritorno": f"{PDC}temp_ritorno",
     "portata": f"{PDC}portata_acqua",
-    "compressore": "binary_sensor.pompa_di_calore_pdc_compressore_attivo",
+    "compressore": "binary_sensor.pompa_di_calore_pdc_compressore_in_marcia",
     "sbrinamento": "binary_sensor.pompa_di_calore_pdc_sbrinamento_attivo",
 }
 

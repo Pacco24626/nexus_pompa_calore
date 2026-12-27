@@ -67,7 +67,7 @@ v("senza mappe: stringa vuota", trovaMappa({ states: {} }) === "");
 v("ruolo della mappa", RUOLO_MAPPA === "mappa_pompa_calore");
 v("la card si registra col suo nome", Boolean(definite["nexus-pompa-calore-card"]) && Boolean(definite["nexus-pompa-calore-card-editor"]));
 v("e si annuncia nel selettore delle card", window.customCards.some((c) => c.type === "nexus-pompa-calore-card" && c.preview === true));
-v("versione della card allineata al manifest", VERSIONE_CARD === "1.2.0");
+v("versione della card allineata al manifest", VERSIONE_CARD === "1.2.1");
 v("proposta di configurazione dal selettore", definite["nexus-pompa-calore-card"].getStubConfig(hass).entity === "sensor.mia_mappa");
 
 console.log("\n4. Pompa di calore");
@@ -80,6 +80,56 @@ v("acqua fredda blu, tiepida azzurra", coloreAcs(st(22)) === "#3C84C6" && colore
 v("acqua calda ambra, bollente rossa", coloreAcs(st(44)) === "#E39B32" && coloreAcs(st(55)) === "#DE4A51");
 v("senza lettura niente colore", coloreAcs(st("unavailable")) === null);
 v("la card non ricalcola il salto termico: niente funzione deltaT", carta.deltaT === undefined);
+
+console.log("\n4b. Tessera del salto termico solo con l'acqua che scorre");
+{
+  // Un contesto come quello che la card passa al disegno, senza disegno: i nodi
+  // mancano e muovi() li salta. Restano le tessere, che sono quello che si prova.
+  const { aggiornaScena } = carta;
+  function tessere({ stati, entita, salto }) {
+    const uscite = [];
+    const ctx = {
+      rif: { flussi: {}, ventole: {}, spie: {}, respiri: {}, acque: {} },
+      entita,
+      stato: (slot) => (slot in stati ? st(stati[slot]) : undefined),
+      num: (slot) => numero(slot in stati ? st(stati[slot]) : undefined),
+      acceso: (slot) => acceso(slot in stati ? st(stati[slot]) : undefined),
+      derivata: (nome) => (nome === "salto_termico" ? salto : null),
+      riferimento: () => 20,
+      numeroTesto: (valore, decimali) => Number(valore).toFixed(decimali).replace(".", ","),
+      tessera: (testo, classe) => uscite.push({ testo, classe: classe || "" }),
+    };
+    aggiornaScena(ctx);
+    return uscite;
+  }
+  const salto = (t) => t.find((x) => x.testo.startsWith("Salto termico"));
+  const CON_PORTATA = { mandata: "sensor.m", ritorno: "sensor.r", portata: "sensor.p", compressore: "binary_sensor.c" };
+  const SENZA_PORTATA = { mandata: "sensor.m", ritorno: "sensor.r", compressore: "binary_sensor.c" };
+
+  // Casi veri di dicembre 2026, campioni di mezz'ora.
+  v("macchina ferma, portata 0, -8,5: nessuna tessera del salto (prima «Salto termico -8,5 °C»)",
+    !salto(tessere({ stati: { portata: 0, compressore: "off" }, entita: CON_PORTATA, salto: -8.5 })));
+  v("tutto fermo subito dopo un boost, +7,0: nessuna tessera arancione",
+    !salto(tessere({ stati: { portata: 0, compressore: "off" }, entita: CON_PORTATA, salto: 7.0 })));
+  const circolatore = salto(tessere({ stati: { portata: 19, compressore: "off" }, entita: CON_PORTATA, salto: -1.0 }));
+  v("circolatore acceso a compressore fermo, -1,0: la tessera c'e', grigia (l'acqua passa sulle sonde)",
+    circolatore && circolatore.testo === "Salto termico -1,0 \u00B0C" && circolatore.classe === "");
+  const marcia = salto(tessere({ stati: { portata: 34.4, compressore: "on" }, entita: CON_PORTATA, salto: 4.2 }));
+  v("in marcia con portata, +4,2: tessera arancione come prima", marcia && marcia.classe === "caldo");
+  v("portata non leggibile a compressore acceso: si ripiega sul compressore come il flusso disegnato, la tessera c'e'",
+    Boolean(salto(tessere({ stati: { portata: "unavailable", compressore: "on" }, entita: CON_PORTATA, salto: 4.2 }))));
+  v("portata non leggibile a compressore spento: nessuna tessera",
+    !salto(tessere({ stati: { portata: "unavailable", compressore: "off" }, entita: CON_PORTATA, salto: -7.0 })));
+  v("senza sensore di portata decide il compressore: acceso, la tessera c'e'",
+    Boolean(salto(tessere({ stati: { compressore: "on" }, entita: SENZA_PORTATA, salto: 3.0 }))));
+  v("senza sensore di portata e compressore spento: nessuna tessera",
+    !salto(tessere({ stati: { compressore: "off" }, entita: SENZA_PORTATA, salto: -6.0 })));
+  v("salto sconosciuto: nessuna tessera anche con l'acqua che scorre",
+    !salto(tessere({ stati: { portata: 19, compressore: "on" }, entita: CON_PORTATA, salto: null })));
+  const sbrinamento = tessere({ stati: { portata: 30, compressore: "on", sbrinamento: "on" }, entita: CON_PORTATA, salto: -3.0 });
+  v("sbrinamento con l'acqua che scorre: restano sia lo sbrinamento sia il salto negativo",
+    sbrinamento.some((x) => x.testo === "Sbrinamento in corso") && salto(sbrinamento).testo === "Salto termico -3,0 \u00B0C");
+}
 
 console.log("\n5. Voci ritirate dal gateway");
 {

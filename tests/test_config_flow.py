@@ -24,11 +24,11 @@ VERE = {
     "accumulo": f"{PDC}temp_accumulo_acs",
     "portata": f"{PDC}portata_acqua",
     "frequenza": f"{PDC}frequenza_compressore",
-    "compressore": "binary_sensor.pompa_di_calore_pdc_compressore_attivo",
+    "compressore": "binary_sensor.pompa_di_calore_pdc_compressore_in_marcia",
     "sbrinamento": "binary_sensor.pompa_di_calore_pdc_sbrinamento_attivo",
     "cop_riscaldamento": f"{PDC}cop_riscaldamento",
     "cop_sanitario": f"{PDC}cop_sanitario",
-    "boost": "switch.pompa_di_calore_boost_acs",
+    "boost": "switch.pompa_di_calore_pdc_forzatura_acs_boost",
     "vacanza": "switch.pompa_di_calore_pdc_modalita_vacanza_2",
     "guasto": "binary_sensor.centrale_tecnoalarm_guasto_pdc",
 }
